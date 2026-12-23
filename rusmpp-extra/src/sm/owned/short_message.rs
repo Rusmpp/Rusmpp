@@ -1,6 +1,9 @@
 use alloc::vec;
 use alloc::vec::Vec;
-use rusmpp_core::udhs::owned::{Udh, UdhElement, UdhValue};
+use rusmpp_core::{
+    encode::Length,
+    udhs::owned::{Udh, UdhElement, UdhValue},
+};
 
 use crate::{
     concatenation::{MultipartError, owned::Concatenator},
@@ -52,7 +55,7 @@ impl<S, E> ShortMessageBuilder<S, E> {
 }
 
 impl<S, E> ShortMessageBuilder<S, E> {
-    /// Adds UDH elements for national language locking shift and single shift indicators if they exist in the encoder.
+    /// Adds UDH elements for national language locking shift and single shift indicators if they exist in the encoder in [`Self::udh`] returning the updated [`Self::udh`].
     fn add_udh_alphabet_indicators(&self) -> Option<Udh>
     where
         E: Encoder,
@@ -93,6 +96,21 @@ enum UdhReferenceNumber {
     SixteenBit(u16),
 }
 
+impl UdhReferenceNumber {
+    /// Returns the length of the concatenation UDH element for this reference number type.
+    ///
+    /// - Eight bit reference numbers have a length of 5 bytes.
+    /// - Sixteen bit reference numbers have a length of 6 bytes.
+    ///
+    /// See [`ConcatenatedShortMessage8Bit`](rusmpp_core::udhs::values::ConcatenatedShortMessage8Bit) and [`ConcatenatedShortMessage16Bit`](rusmpp_core::udhs::values::ConcatenatedShortMessage16Bit) for more information.
+    const fn concatenation_udh_element_length(&self) -> usize {
+        match self {
+            UdhReferenceNumber::EightBit(_) => 5,
+            UdhReferenceNumber::SixteenBit(_) => 6,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ShortMessageUdhMultipartBuilder<S, E> {
     builder: ShortMessageBuilder<S, E>,
@@ -108,7 +126,19 @@ impl<S: Sm, E> ShortMessageUdhMultipartBuilder<S, E> {
         E: Concatenator,
     {
         let data_coding = self.builder.encoder.data_coding();
+
         let udh = self.builder.add_udh_alphabet_indicators();
+
+        // This is used if the encoder wants to concatenate the message.
+        let concatenation_udh_element_length = self.reference.concatenation_udh_element_length();
+
+        // This is the header length of the message if it is not multipart. (i.e., the length of the udh if it exists, or 0 if it does not exist)
+        let header_length = udh.as_ref().map(|udh| udh.length()).unwrap_or(0);
+
+        // XXX: This is the header length of a single part of the message if it is multipart. (i.e., the length of the udh if it exists, or 1 if it does not exist) + the length of the concatenation udh element.
+        // 1 is assumed because when we add the concatenation udh element, we will have to add a new udh with a length field of 1 byte. (the length field is the first byte of the udh)
+        let part_header_length =
+            udh.as_ref().map(|udh| udh.length()).unwrap_or(1) + concatenation_udh_element_length;
 
         // now we have to calculate the udh length for a part if it happens to be multipart.
         // if the udh is already set, we can add the length of our concatenation udh value.
