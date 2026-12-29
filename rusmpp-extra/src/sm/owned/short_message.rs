@@ -1,5 +1,6 @@
 use alloc::vec;
 use alloc::vec::Vec;
+
 use rusmpp_core::{
     encode::Length,
     udhs::owned::{Udh, UdhElement, UdhValue},
@@ -7,7 +8,12 @@ use rusmpp_core::{
 
 use crate::{
     concatenation::{MultipartError, owned::Concatenator},
-    encoding::owned::Encoder,
+    encoding::{
+        gsm7bit::{Gsm7BitPackedEncoder, Gsm7BitUnpackedEncoder},
+        latin1::Latin1Encoder,
+        owned::Encoder,
+        ucs2::Ucs2Encoder,
+    },
     sm::owned::Sm,
 };
 
@@ -20,16 +26,23 @@ pub struct ShortMessageBuilder<S, E> {
 }
 
 impl<S, E> ShortMessageBuilder<S, E> {
-    pub fn max_short_message_size(mut self, size: usize) -> Self {
+    /// Overrides the default max short message size.
+    ///
+    /// See [`SubmitSm::default_max_short_message_size`](rusmpp_core::pdus::owned::SubmitSm::default_max_short_message_size).
+    pub const fn max_short_message_size(mut self, size: usize) -> Self {
         self.max_short_message_size = size;
         self
     }
 
+    /// Sets the User Data Header [`Udh`].
     pub fn udh(mut self, udh: Udh) -> Self {
         self.udh = Some(udh);
         self
     }
 
+    /// Pushes a [`UdhElement`] to the existing [`Udh`].
+    ///
+    /// If the [`Udh`] is not set, an empty [`Udh`] is created.
     pub fn push_udh_element(mut self, element: UdhElement) -> Self {
         match self.udh {
             Some(ref mut udh) => udh.push_element(element),
@@ -37,6 +50,36 @@ impl<S, E> ShortMessageBuilder<S, E> {
         }
 
         self
+    }
+
+    /// Sets a custom encoder.
+    pub fn encoder<U>(self, encoder: U) -> ShortMessageBuilder<S, U> {
+        ShortMessageBuilder {
+            max_short_message_size: self.max_short_message_size,
+            sm: self.sm,
+            udh: self.udh,
+            encoder,
+        }
+    }
+
+    /// Sets the [`Gsm7BitUnpackedEncoder`] encoder.
+    pub fn gsm7bit_unpacked(self) -> ShortMessageBuilder<S, Gsm7BitUnpackedEncoder> {
+        self.encoder(Gsm7BitUnpackedEncoder::new())
+    }
+
+    /// Sets the [`Gsm7BitPackedEncoder`] encoder.
+    pub fn gsm7bit_packed(self) -> ShortMessageBuilder<S, Gsm7BitPackedEncoder> {
+        self.encoder(Gsm7BitPackedEncoder::new())
+    }
+
+    /// Sets the [`Ucs2Encoder`] encoder.
+    pub fn ucs2(self) -> ShortMessageBuilder<S, Ucs2Encoder> {
+        self.encoder(Ucs2Encoder::new())
+    }
+
+    /// Sets the [`Latin1Encoder`] encoder.
+    pub fn latin1(self) -> ShortMessageBuilder<S, Latin1Encoder> {
+        self.encoder(Latin1Encoder::new())
     }
 
     pub fn udh_multipart(self) -> ShortMessageUdhMultipartBuilder<S, E> {
@@ -118,6 +161,18 @@ pub struct ShortMessageUdhMultipartBuilder<S, E> {
 }
 
 impl<S: Sm, E> ShortMessageUdhMultipartBuilder<S, E> {
+    /// Sets the reference number for the concatenated short message as [`u8`].
+    pub const fn reference_u8(mut self, reference: u8) -> Self {
+        self.reference = UdhReferenceNumber::EightBit(reference);
+        self
+    }
+
+    /// Sets the reference number for the concatenated short message as [`u16`].
+    pub const fn reference_u16(mut self, reference: u16) -> Self {
+        self.reference = UdhReferenceNumber::SixteenBit(reference);
+        self
+    }
+
     pub fn build(
         &self,
         short_message: &str,
@@ -157,6 +212,12 @@ pub struct ShortMessageSarMultipartBuilder<S, E> {
 }
 
 impl<S: Sm, E> ShortMessageSarMultipartBuilder<S, E> {
+    /// Sets the reference number for the concatenated short message.
+    pub const fn reference(mut self, reference: u16) -> Self {
+        self.reference = reference;
+        self
+    }
+
     pub fn build(
         &self,
         short_message: &str,
