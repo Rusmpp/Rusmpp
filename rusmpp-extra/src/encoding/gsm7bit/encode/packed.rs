@@ -141,15 +141,6 @@ mod impl_owned {
     const CR_FILL_SEPTET: u8 = 0x0D;
 
     impl Gsm7BitPackedEncoder {
-        /// Encodes the given message into a vector of bytes and packs the septets into octets.
-        pub fn encode_to_vec(&self, input: &str) -> Result<Vec<u8>, Gsm7BitEncodeError> {
-            let encoded = self.encode_unpacked_to_vec(input)?;
-
-            let padding = Self::padding(0);
-
-            Ok(self.pack_with_cr_padding(&encoded, padding))
-        }
-
         /// Encodes the given message into a vector of bytes.
         ///
         /// # Note
@@ -323,8 +314,13 @@ mod impl_owned {
             self.data_coding()
         }
 
-        fn encode(&self, message: &str) -> Result<Vec<u8>, Self::Error> {
-            self.encode_to_vec(message)
+        fn encode(&mut self, message: &str, header_size: usize) -> Result<Vec<u8>, Self::Error> {
+            let encoded = self.encode_unpacked_to_vec(message)?;
+
+            // The first septet must start on a septet boundary after the header.
+            let padding = Self::padding(header_size);
+
+            Ok(self.pack_with_cr_padding(&encoded, padding))
         }
 
         fn national_language_locking_shift(&self) -> Option<NationalLanguageIndicator> {
@@ -340,43 +336,32 @@ mod impl_owned {
         type Error = Gsm7BitConcatenateError;
 
         fn concatenate(
-            &self,
+            &mut self,
             message: &str,
             max_message_size: usize,
+            header_size: usize,
             part_header_size: usize,
-        ) -> Result<(Concatenation, DataCoding), <Self as Concatenator>::Error> {
+        ) -> Result<Concatenation, <Self as Concatenator>::Error> {
             let encoded = self.encode_unpacked_to_vec(message)?;
 
             let total = encoded.len();
 
-            // Try a single part first (no concatenation UDH at all).
-            let single_padding = Self::padding(0);
+            // Try a single message first, padded for the non-multipart header.
+            let single_padding = Self::padding(header_size);
+            let single_octets = max_message_size.saturating_sub(header_size);
 
-            if Self::packed_octets(total, single_padding) <= max_message_size {
+            if Self::packed_octets(total, single_padding) <= single_octets {
                 let packed = self.pack_with_cr_padding(&encoded, single_padding);
 
-                return Ok((Concatenation::single(packed), self.data_coding()));
+                return Ok(Concatenation::single(packed));
             }
 
-            // Otherwise split across multiple parts, each prefixed by a
-            // `part_header_size`-octet UDH. `padding` realigns the first
-            // septet of each part's payload to the next octet boundary.
+            // Otherwise split. Each part is padded for the multipart header.
             let padding = Self::padding(part_header_size);
-
             let payload_octets = max_message_size.saturating_sub(part_header_size);
 
-            if payload_octets == 0 {
-                return Err(Gsm7BitConcatenateError::PartCapacityExceeded);
-            }
-
-            let available_bits = payload_octets * 8;
-
-            if available_bits <= padding {
-                return Err(Gsm7BitConcatenateError::PartCapacityExceeded);
-            }
-
-            // Septets that fit per part, leaving room for the header + padding.
-            let part_payload_size = (available_bits - padding) / 7;
+            // Septets that fit per part after the padding bits.
+            let part_payload_size = (payload_octets * 8).saturating_sub(padding) / 7;
 
             if part_payload_size == 0 {
                 return Err(Gsm7BitConcatenateError::PartCapacityExceeded);
@@ -388,23 +373,19 @@ mod impl_owned {
             while i < total {
                 let mut end = (i + part_payload_size).min(total);
 
-                // avoid splitting extended characters unless allow_split_extended_character == true
-                if !self.allow_split_extended_character {
-                    // If not last part AND the last byte of this part is 0x1B,
-                    // we must shrink the part to avoid splitting ESC + next byte.
-                    if end < total && encoded[end - 1] == ESCAPE_CHARACTER {
-                        end -= 1;
+                // Don't separate ESC from the character it escapes.
+                if !self.allow_split_extended_character
+                    && end < total
+                    && encoded[end - 1] == ESCAPE_CHARACTER
+                {
+                    end -= 1;
 
-                        // If shrinking removed the entire part -> impossible
-                        if end == i {
-                            return Err(Gsm7BitConcatenateError::InvalidBoundary);
-                        }
+                    if end == i {
+                        return Err(Gsm7BitConcatenateError::InvalidBoundary);
                     }
                 }
 
-                let packed = self.pack_with_cr_padding(&encoded[i..end], padding);
-
-                parts.push(packed);
+                parts.push(self.pack_with_cr_padding(&encoded[i..end], padding));
 
                 i = end;
             }
@@ -413,7 +394,7 @@ mod impl_owned {
                 return Err(Gsm7BitConcatenateError::parts_count_exceeded(parts.len()));
             }
 
-            Ok((Concatenation::concatenated(parts), self.data_coding()))
+            Ok(Concatenation::concatenated(parts))
         }
     }
 }
