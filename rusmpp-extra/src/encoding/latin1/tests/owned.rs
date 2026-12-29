@@ -15,10 +15,11 @@ mod encode {
         #[test]
         fn invalid_character() {
             let message = "Hi 😀";
+            let header_size = 0;
 
-            let encoder = Latin1Encoder::new();
+            let mut encoder = Latin1Encoder::new();
 
-            let err = encoder.encode(message).unwrap_err();
+            let err = encoder.encode(message, header_size).unwrap_err();
 
             assert!(matches!(err, Latin1EncodeError::InvalidCharacter('😀')))
         }
@@ -36,12 +37,13 @@ mod concatenate {
         fn zero_part_size() {
             let message = "1234567";
             let max_message_size = 6;
+            let header_size = 0;
             let part_header_size = 6;
 
-            let encoder = Latin1Encoder::new();
+            let mut encoder = Latin1Encoder::new();
 
             let err = encoder
-                .concatenate(message, max_message_size, part_header_size)
+                .concatenate(message, max_message_size, header_size, part_header_size)
                 .unwrap_err();
 
             assert!(matches!(err, Latin1ConcatenateError::PartCapacityExceeded))
@@ -51,12 +53,13 @@ mod concatenate {
         fn zero_message_size() {
             let message = "1234567";
             let max_message_size = 0;
+            let header_size = 0;
             let part_header_size = 6;
 
-            let encoder = Latin1Encoder::new();
+            let mut encoder = Latin1Encoder::new();
 
             let err = encoder
-                .concatenate(message, max_message_size, part_header_size)
+                .concatenate(message, max_message_size, header_size, part_header_size)
                 .unwrap_err();
 
             assert!(matches!(err, Latin1ConcatenateError::PartCapacityExceeded))
@@ -64,14 +67,15 @@ mod concatenate {
 
         #[test]
         fn parts_count_exceeded() {
-            let max_message_size = 6;
-            let part_header_size = 0;
             let message = "123456".repeat(MAX_PARTS + 1);
+            let max_message_size = 6;
+            let header_size = 0;
+            let part_header_size = 0;
 
-            let encoder = Latin1Encoder::new();
+            let mut encoder = Latin1Encoder::new();
 
             let err = encoder
-                .concatenate(&message, max_message_size, part_header_size)
+                .concatenate(&message, max_message_size, header_size, part_header_size)
                 .unwrap_err();
 
             assert!(matches!(
@@ -123,13 +127,19 @@ mod concatenate {
         ];
 
         for case in cases {
-            let encoder = Latin1Encoder::new();
+            let header_size = 0;
 
-            let result =
-                encoder.concatenate(case.message, case.max_message_size, case.part_header_size);
+            let mut encoder = Latin1Encoder::new();
+
+            let result = encoder.concatenate(
+                case.message,
+                case.max_message_size,
+                header_size,
+                case.part_header_size,
+            );
 
             match (result, &case.expected) {
-                (Ok((concatenation, _)), Ok(expected_parts)) => {
+                (Ok(concatenation), Ok(expected_parts)) => {
                     let parts = concatenation.collect().into_iter();
 
                     assert_eq!(
@@ -202,12 +212,18 @@ mod decode {
         ];
 
         for case in cases {
+            let header_size = 0;
             let mut decoder = Latin1Decoder::new();
 
-            let encoder = Latin1Encoder::new();
+            let mut encoder = Latin1Encoder::new();
 
-            let (concatenation, _) = encoder
-                .concatenate(case.message, case.max_message_size, case.part_header_size)
+            let concatenation = encoder
+                .concatenate(
+                    case.message,
+                    case.max_message_size,
+                    header_size,
+                    case.part_header_size,
+                )
                 .expect("Failed to encode message");
 
             for part in concatenation.collect().into_iter() {

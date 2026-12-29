@@ -9,7 +9,16 @@ pub trait Encoder {
     fn data_coding(&self) -> DataCoding;
 
     /// Encodes the given message into a vector of bytes.
-    fn encode(&self, message: &str) -> Result<alloc::vec::Vec<u8>, Self::Error>;
+    ///
+    /// # Arguments
+    ///
+    /// * `message`: The message to encode.
+    /// * `header_size`: The header size of the message.
+    fn encode(
+        &mut self,
+        message: &str,
+        header_size: usize,
+    ) -> Result<alloc::vec::Vec<u8>, Self::Error>;
 
     /// Returns the National Language Single Shift.
     ///
