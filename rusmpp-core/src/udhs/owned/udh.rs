@@ -22,7 +22,7 @@ use crate::{
 /// User Data Header (UDH).
 ///
 /// The UDH can contain multiple [`UdhElement`]s.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Rusmpp)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Rusmpp)]
 #[rusmpp(decode = owned, test = skip)]
 pub struct Udh {
     /// UDH length (excluding the length field itself).
@@ -78,7 +78,7 @@ impl Udh {
 pub struct UdhElement {
     /// UDH identifier.
     id: UdhId,
-    /// The length of the UDH value.
+    /// The length of the [`UdhValue`].
     value_length: u8,
     #[rusmpp(key = id, length = value_length)]
     value: Option<UdhValue>,
@@ -108,7 +108,7 @@ impl UdhElement {
         self.value_length
     }
 
-    /// Returns a reference to the UDH value.
+    /// Returns a reference to the [`UdhValue`].
     pub const fn value(&self) -> Option<&UdhValue> {
         self.value.as_ref()
     }

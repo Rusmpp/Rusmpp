@@ -1,13 +1,21 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use bytes::BytesMut;
 use rusmpp_core::{
-    encode::Length,
-    udhs::owned::{Udh, UdhElement, UdhValue},
+    encode::{Length, owned::Encode},
+    types::owned::OctetString,
+    udhs::{
+        owned::{Udh, UdhElement, UdhValue},
+        values::{ConcatenatedShortMessage8Bit, ConcatenatedShortMessage16Bit},
+    },
 };
 
 use crate::{
-    concatenation::{MultipartError, owned::Concatenator},
+    concatenation::{
+        MAX_PARTS, MIN_PARTS, MultipartError,
+        owned::{Concatenation, Concatenator},
+    },
     encoding::{
         gsm7bit::{Gsm7BitPackedEncoder, Gsm7BitUnpackedEncoder},
         latin1::Latin1Encoder,
@@ -133,7 +141,7 @@ impl<S, E> ShortMessageBuilder<S, E> {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 enum UdhReferenceNumber {
     EightBit(u8),
     SixteenBit(u16),
@@ -145,11 +153,26 @@ impl UdhReferenceNumber {
     /// - Eight bit reference numbers have a length of 5 bytes.
     /// - Sixteen bit reference numbers have a length of 6 bytes.
     ///
-    /// See [`ConcatenatedShortMessage8Bit`](rusmpp_core::udhs::values::ConcatenatedShortMessage8Bit) and [`ConcatenatedShortMessage16Bit`](rusmpp_core::udhs::values::ConcatenatedShortMessage16Bit) for more information.
+    /// See [`ConcatenatedShortMessage8Bit`] and [`ConcatenatedShortMessage16Bit`] for more information.
     const fn concatenation_udh_element_length(&self) -> usize {
         match self {
             UdhReferenceNumber::EightBit(_) => 5,
             UdhReferenceNumber::SixteenBit(_) => 6,
+        }
+    }
+
+    fn concatenated_short_message_udh_element_unchecked(
+        self,
+        total_parts: u8,
+        part_number: u8,
+    ) -> UdhElement {
+        match self {
+            UdhReferenceNumber::EightBit(reference) => UdhElement::new(
+                ConcatenatedShortMessage8Bit::new_unchecked(reference, total_parts, part_number),
+            ),
+            UdhReferenceNumber::SixteenBit(reference) => UdhElement::new(
+                ConcatenatedShortMessage16Bit::new_unchecked(reference, total_parts, part_number),
+            ),
         }
     }
 }
@@ -160,7 +183,7 @@ pub struct ShortMessageUdhMultipartBuilder<S, E> {
     reference: UdhReferenceNumber,
 }
 
-impl<S: Sm, E> ShortMessageUdhMultipartBuilder<S, E> {
+impl<S: Sm + Clone, E> ShortMessageUdhMultipartBuilder<S, E> {
     /// Sets the reference number for the concatenated short message as [`u8`].
     pub const fn reference_u8(mut self, reference: u8) -> Self {
         self.reference = UdhReferenceNumber::EightBit(reference);
@@ -174,14 +197,12 @@ impl<S: Sm, E> ShortMessageUdhMultipartBuilder<S, E> {
     }
 
     pub fn build(
-        &self,
+        mut self,
         short_message: &str,
     ) -> Result<Vec<S>, MultipartError<<E as Concatenator>::Error>>
     where
         E: Concatenator,
     {
-        let data_coding = self.builder.encoder.data_coding();
-
         let udh = self.builder.add_udh_alphabet_indicators();
 
         // This is used if the encoder wants to concatenate the message.
@@ -195,13 +216,111 @@ impl<S: Sm, E> ShortMessageUdhMultipartBuilder<S, E> {
         let part_header_length =
             udh.as_ref().map(|udh| udh.length()).unwrap_or(1) + concatenation_udh_element_length;
 
-        // now we have to calculate the udh length for a part if it happens to be multipart.
-        // if the udh is already set, we can add the length of our concatenation udh value.
-        //      (we can calculate the length of the concatenation udh and add it to the udh length)
-        // if the udh is not set, we have to add a new udh with the concatenation udh value.
-        //      (we can not simply calculate the length of the concatenation udh value and add it, because the udh itself has a length field of one byte)
+        let concatenation = self
+            .builder
+            .encoder
+            .concatenate(
+                short_message,
+                self.builder.max_short_message_size,
+                header_length,
+                part_header_length,
+            )
+            .map_err(MultipartError::concatenation)?;
 
-        todo!()
+        let data_coding = self.builder.encoder.data_coding();
+
+        match concatenation {
+            Concatenation::Single(bytes) => match udh {
+                Some(udh) => {
+                    let mut udh_bytes = BytesMut::with_capacity(udh.length());
+
+                    udh.encode(&mut udh_bytes);
+
+                    let mut payload = Vec::with_capacity(udh.length() + bytes.len());
+
+                    payload.extend_from_slice(&udh_bytes);
+                    payload.extend_from_slice(&bytes);
+
+                    let short_message = OctetString::from_vec(payload)?;
+
+                    let sm = self
+                        .builder
+                        .sm
+                        .with_udh_indicator()
+                        .with_short_message(short_message)
+                        .with_data_coding(data_coding);
+
+                    Ok(alloc::vec![sm])
+                }
+                None => {
+                    let short_message = OctetString::from_vec(bytes)?;
+
+                    let sm = self
+                        .builder
+                        .sm
+                        .with_short_message(short_message)
+                        .with_data_coding(data_coding);
+
+                    Ok(alloc::vec![sm])
+                }
+            },
+            Concatenation::Concatenated(parts) => {
+                if parts.len() < MIN_PARTS {
+                    return Err(MultipartError::min_part_count(parts.len()));
+                }
+
+                if parts.len() > MAX_PARTS {
+                    return Err(MultipartError::max_parts_count(parts.len()));
+                }
+
+                let total_parts = parts.len() as u8;
+
+                parts
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, part)| {
+                        let concatenation_udh_element = self
+                            .reference
+                            /*
+                               Correctness:
+                               - total_parts is at least 2 due to the earlier check.
+                               - total_parts is at most 255 due to the earlier check.
+                               - part_number (index + 1) is at least 1.
+                               - part_number (index + 1) is at most total_parts due to the earlier check.
+                            */
+                            .concatenated_short_message_udh_element_unchecked(
+                                total_parts,
+                                index as u8 + 1,
+                            );
+
+                        let mut udh = udh.clone().unwrap_or_default();
+
+                        udh.push_element(concatenation_udh_element);
+
+                        let mut udh_bytes = BytesMut::with_capacity(udh.length());
+
+                        udh.encode(&mut udh_bytes);
+
+                        let mut payload = Vec::with_capacity(udh.length() + part.len());
+
+                        payload.extend_from_slice(&udh_bytes);
+                        payload.extend_from_slice(&part);
+
+                        let short_message = OctetString::from_vec(payload)?;
+
+                        let sm = self
+                            .builder
+                            .sm
+                            .clone()
+                            .with_udh_indicator()
+                            .with_short_message(short_message)
+                            .with_data_coding(data_coding);
+
+                        Ok(sm)
+                    })
+                    .collect()
+            }
+        }
     }
 }
 
@@ -211,7 +330,7 @@ pub struct ShortMessageSarMultipartBuilder<S, E> {
     reference: u16,
 }
 
-impl<S: Sm, E> ShortMessageSarMultipartBuilder<S, E> {
+impl<S: Sm + Clone, E> ShortMessageSarMultipartBuilder<S, E> {
     /// Sets the reference number for the concatenated short message.
     pub const fn reference(mut self, reference: u16) -> Self {
         self.reference = reference;
@@ -219,17 +338,124 @@ impl<S: Sm, E> ShortMessageSarMultipartBuilder<S, E> {
     }
 
     pub fn build(
-        &self,
+        mut self,
         short_message: &str,
     ) -> Result<Vec<S>, MultipartError<<E as Concatenator>::Error>>
     where
         E: Concatenator,
     {
-        let data_coding = self.builder.encoder.data_coding();
         let udh = self.builder.add_udh_alphabet_indicators();
 
-        // udh length calculation is straight forward here, udh.len() = 0 or length
+        // This is the header length of the message if it multipart or not.
+        let header_length = udh.as_ref().map(|udh| udh.length()).unwrap_or(0);
+        let part_header_length = header_length;
 
-        todo!()
+        let concatenation = self
+            .builder
+            .encoder
+            .concatenate(
+                short_message,
+                self.builder.max_short_message_size,
+                header_length,
+                part_header_length,
+            )
+            .map_err(MultipartError::concatenation)?;
+
+        let data_coding = self.builder.encoder.data_coding();
+
+        match concatenation {
+            Concatenation::Single(bytes) => match udh {
+                Some(udh) => {
+                    let mut udh_bytes = BytesMut::with_capacity(udh.length());
+
+                    udh.encode(&mut udh_bytes);
+
+                    let mut payload = Vec::with_capacity(udh.length() + bytes.len());
+
+                    payload.extend_from_slice(&udh_bytes);
+                    payload.extend_from_slice(&bytes);
+
+                    let short_message = OctetString::from_vec(payload)?;
+
+                    let sm = self
+                        .builder
+                        .sm
+                        .with_udh_indicator()
+                        .with_short_message(short_message)
+                        .with_data_coding(data_coding);
+
+                    Ok(alloc::vec![sm])
+                }
+                None => {
+                    let short_message = OctetString::from_vec(bytes)?;
+
+                    let sm = self
+                        .builder
+                        .sm
+                        .with_short_message(short_message)
+                        .with_data_coding(data_coding);
+
+                    Ok(alloc::vec![sm])
+                }
+            },
+            Concatenation::Concatenated(parts) => {
+                if parts.len() < MIN_PARTS {
+                    return Err(MultipartError::min_part_count(parts.len()));
+                }
+
+                if parts.len() > MAX_PARTS {
+                    return Err(MultipartError::max_parts_count(parts.len()));
+                }
+
+                let sar_total_segments = parts.len() as u8;
+
+                parts
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, part)| {
+                        let sar_segment_seqnum = index as u8 + 1;
+
+                        let sm = match udh.clone() {
+                            Some(udh) => {
+                                let mut udh_bytes = BytesMut::with_capacity(udh.length());
+
+                                udh.encode(&mut udh_bytes);
+
+                                let mut payload = Vec::with_capacity(udh.length() + part.len());
+
+                                payload.extend_from_slice(&udh_bytes);
+                                payload.extend_from_slice(&part);
+
+                                let short_message = OctetString::from_vec(payload)?;
+
+                                self.builder
+                                    .sm
+                                    .clone()
+                                    .with_udh_indicator()
+                                    .with_short_message(short_message)
+                                    .with_data_coding(data_coding)
+                                    .with_sar_msg_ref_num(self.reference)
+                                    .with_sar_total_segments(sar_total_segments)
+                                    .with_sar_segment_seqnum(sar_segment_seqnum)
+                            }
+                            None => {
+                                let short_message = OctetString::from_vec(part)?;
+
+                                self.builder
+                                    .sm
+                                    .clone()
+                                    .with_short_message(short_message)
+                                    .with_data_coding(data_coding)
+                                    .with_sar_msg_ref_num(self.reference)
+                                    .with_sar_total_segments(sar_total_segments)
+                                    .with_sar_segment_seqnum(sar_segment_seqnum)
+                            }
+                        };
+
+                        Ok(sm)
+                    })
+                    .collect()
+            }
+        }
     }
 }
