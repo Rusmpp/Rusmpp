@@ -125,11 +125,12 @@ mod impl_owned {
 
     impl Encoder for Gsm7BitUnpackedEncoder {
         type Error = Gsm7BitEncodeError;
+
         fn data_coding(&self) -> DataCoding {
             self.data_coding()
         }
 
-        fn encode(&self, message: &str) -> Result<Vec<u8>, Self::Error> {
+        fn encode(&mut self, message: &str, _header_size: usize) -> Result<Vec<u8>, Self::Error> {
             self.encode_to_vec(message)
         }
 
@@ -146,17 +147,18 @@ mod impl_owned {
         type Error = Gsm7BitConcatenateError;
 
         fn concatenate(
-            &self,
+            &mut self,
             message: &str,
             max_message_size: usize,
+            header_size: usize,
             part_header_size: usize,
-        ) -> Result<(Concatenation, DataCoding), <Self as Concatenator>::Error> {
+        ) -> Result<Concatenation, <Self as Concatenator>::Error> {
             let encoded = self.encode_to_vec(message)?;
 
             let total = encoded.len();
 
-            if total <= max_message_size {
-                return Ok((Concatenation::single(encoded), self.data_coding()));
+            if total <= max_message_size.saturating_sub(header_size) {
+                return Ok(Concatenation::single(encoded));
             }
 
             let part_payload_size = max_message_size.saturating_sub(part_header_size);
@@ -194,7 +196,7 @@ mod impl_owned {
                 return Err(Gsm7BitConcatenateError::parts_count_exceeded(parts.len()));
             }
 
-            Ok((Concatenation::concatenated(parts), self.data_coding()))
+            Ok(Concatenation::concatenated(parts))
         }
     }
 }
