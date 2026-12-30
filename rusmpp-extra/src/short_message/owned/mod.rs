@@ -25,6 +25,56 @@ pub trait SmExt: Sm + Sized {
     fn short_message_builder(self) -> ShortMessageBuilder<Self, Gsm7BitUnpackedEncoder> {
         ShortMessageBuilder::new_default(self)
     }
+
+    /// Decodes the User Data Header [`Udh`] from the message content.
+    ///
+    /// The content is taken from the [`TlvValue::MessagePayload`](rusmpp_core::tlvs::owned::TlvValue::MessagePayload) TLV if present,
+    /// and from the `short_message` field otherwise.
+    ///
+    /// # Returns
+    ///
+    /// - `None` if the [`Udh`] Indicator bit is not set
+    ///   (see [`Sm::is_udh_indicator_set`]).
+    /// - `Some(Ok((udh, data)))` if the [`Udh`] was decoded successfully, where
+    ///   `data` is the content following the [`Udh`], taken from the same source
+    ///   as the [`Udh`] itself.
+    /// - `Some(Err(error))` if the [`Udh`] Indicator bit is set but the [`Udh`]
+    ///   could not be decoded.
+    ///
+    /// # Errors
+    ///
+    /// The inner [`Result`] is a [`UdhDecodeError`] if the content does not
+    /// start with a valid [`Udh`].
+    ///
+    /// # Note
+    ///
+    /// The returned data is raw bytes. It is not decoded according to the [`DataCoding`] of the PDU.
+    fn udh(&self) -> Option<Result<(Udh, &[u8]), UdhDecodeError>> {
+        self.is_udh_indicator_set().then(|| {
+            let content: &[u8] = match self.message_payload() {
+                Some(payload) => payload.as_ref(),
+                None => self.short_message().as_ref(),
+            };
+
+            let mut slice = content;
+
+            Udh::decode(&mut slice, content.len()).map(|(udh, size)| (udh, &content[size..]))
+        })
+    }
+
+    // TODO: docs. Do we want to have a struct SarSegment like the ConcatenatedShortMessage16Bit? in core? so we can extract it here?
+    fn sar_segment(&self) -> Option<(u16, u8, u8)> {
+        match (
+            self.sar_msg_ref_num(),
+            self.sar_segment_seqnum(),
+            self.sar_total_segments(),
+        ) {
+            (Some(msg_ref_num), Some(segment_seqnum), Some(total_segments)) => {
+                Some((msg_ref_num, segment_seqnum, total_segments))
+            }
+            _ => None,
+        }
+    }
 }
 
 impl<S: Sm + Sized> SmExt for S {}
@@ -69,42 +119,6 @@ pub trait Sm: crate::Sealed {
 
     /// Returns the first value of [`TlvValue::MessagePayload`](rusmpp_core::tlvs::owned::TlvValue::MessagePayload) if present.
     fn message_payload(&self) -> Option<&MessagePayload>;
-
-    /// Decodes the User Data Header [`Udh`] from the message content.
-    ///
-    /// The content is taken from the [`TlvValue::MessagePayload`](rusmpp_core::tlvs::owned::TlvValue::MessagePayload) TLV if present,
-    /// and from the `short_message` field otherwise.
-    ///
-    /// # Returns
-    ///
-    /// - `None` if the [`Udh`] Indicator bit is not set
-    ///   (see [`Sm::is_udh_indicator_set`]).
-    /// - `Some(Ok((udh, data)))` if the [`Udh`] was decoded successfully, where
-    ///   `data` is the content following the [`Udh`], taken from the same source
-    ///   as the [`Udh`] itself.
-    /// - `Some(Err(error))` if the [`Udh`] Indicator bit is set but the [`Udh`]
-    ///   could not be decoded.
-    ///
-    /// # Errors
-    ///
-    /// The inner [`Result`] is a [`UdhDecodeError`] if the content does not
-    /// start with a valid [`Udh`].
-    ///
-    /// # Note
-    ///
-    /// The returned data is raw bytes. It is not decoded according to the [`DataCoding`] of the PDU.
-    fn udh(&self) -> Option<Result<(Udh, &[u8]), UdhDecodeError>> {
-        self.is_udh_indicator_set().then(|| {
-            let content: &[u8] = match self.message_payload() {
-                Some(payload) => payload.as_ref(),
-                None => self.short_message().as_ref(),
-            };
-
-            let mut slice = content;
-
-            Udh::decode(&mut slice, content.len()).map(|(udh, size)| (udh, &content[size..]))
-        })
-    }
 }
 
 impl Sm for SubmitSm {

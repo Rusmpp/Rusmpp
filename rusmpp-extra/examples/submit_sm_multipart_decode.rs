@@ -1,10 +1,11 @@
 //! Run with
 //!
 //! ```not_rust
-//! cargo run -p rusmpp-extra --example submit_sm_multipart_decode --features="alloc,concatenation"
+//! cargo run -p rusmpp-extra --example submit_sm_multipart_decode --features="alloc"
 //! ```
 
-// TODO: re-enable
+// TODO: restore
+
 fn main() {}
 
 // use std::collections::HashMap;
@@ -19,6 +20,7 @@ fn main() {}
 //         owned::{Decoder, SupportedDecoder},
 //         ucs2::Ucs2Decoder,
 //     },
+//     short_message::owned::SmExt,
 // };
 
 // fn main() -> Result<(), Box<dyn core::error::Error>> {
@@ -53,55 +55,61 @@ fn main() {}
 
 //     let gsm7bit_unpacked_udh_multipart = SubmitSm::builder()
 //         .build()
-//         .udh_multipart(gsm7bit_message)
-//         .reference_u8(1)
+//         .short_message_builder()
 //         .gsm7bit_unpacked()
-//         .build()?
+//         .udh_multipart()
+//         .reference_u8(1)
+//         .build(gsm7bit_message)?
 //         .into_iter()
 //         .map(|sm| sm.with_data_coding(gsm7bit_unpacked_data_coding));
 
 //     let gsm7bit_unpacked_single = SubmitSm::builder()
 //         .build()
-//         .udh_multipart("Hi, I am single")
-//         .reference_u8(2)
+//         .short_message_builder()
 //         .gsm7bit_unpacked()
-//         .build()?
+//         .udh_multipart()
+//         .reference_u8(2)
+//         .build("Hi, I am single")?
 //         .into_iter()
 //         .map(|sm| sm.with_data_coding(gsm7bit_unpacked_data_coding));
 
 //     let gsm7bit_packed_udh_multipart = SubmitSm::builder()
 //         .build()
-//         .udh_multipart(gsm7bit_message)
-//         .reference_u16(3)
+//         .short_message_builder()
 //         .gsm7bit_packed()
-//         .build()?
+//         .udh_multipart()
+//         .reference_u16(3)
+//         .build(gsm7bit_message)?
 //         .into_iter()
 //         .map(|sm| sm.with_data_coding(gsm7bit_packed_data_coding));
 
 //     let ucs2_sar_multipart = SubmitSm::builder()
 //         .build()
-//         .sar_multipart(ucs2_message)
-//         .reference(4)
+//         .short_message_builder()
 //         .ucs2()
-//         .build()?
+//         .sar_multipart()
+//         .reference(4)
+//         .build(ucs2_message)?
 //         .into_iter()
 //         .map(|sm| sm.with_data_coding(ucs2_data_coding));
 
 //     let latin1_single = SubmitSm::builder()
 //         .build()
-//         .sar_multipart(latin1_message)
-//         .reference(5)
+//         .short_message_builder()
 //         .latin1()
-//         .build()?
+//         .sar_multipart()
+//         .reference(5)
+//         .build(latin1_message)?
 //         .into_iter()
 //         .map(|sm| sm.with_data_coding(latin1_data_coding));
 
 //     let unsupported_data_coding_single = SubmitSm::builder()
 //         .build()
-//         .udh_multipart(unsupported_data_coding_message)
-//         .reference_u8(5)
+//         .short_message_builder()
 //         .gsm7bit_unpacked()
-//         .build()?
+//         .udh_multipart()
+//         .reference_u8(5)
+//         .build(unsupported_data_coding_message)?
 //         .into_iter()
 //         .map(|sm| sm.with_data_coding(unsupported_data_coding));
 
