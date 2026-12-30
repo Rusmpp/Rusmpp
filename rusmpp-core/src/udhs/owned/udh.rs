@@ -11,7 +11,8 @@ use crate::{
     udhs::{
         UdhId,
         values::{
-            ConcatenatedShortMessage8Bit, ConcatenatedShortMessage16Bit, NationalLanguageIndicator,
+            ConcatenatedShortMessage, ConcatenatedShortMessage8Bit, ConcatenatedShortMessage16Bit,
+            NationalLanguageIndicator,
             owned::errors::{
                 ConcatenatedShortMessage8BitDecodeError, ConcatenatedShortMessage16BitDecodeError,
             },
@@ -68,6 +69,27 @@ impl Udh {
     pub fn extend_elements(&mut self, elements: impl IntoIterator<Item = UdhElement>) {
         self.elements.extend(elements);
         self.length = self.elements.length() as u8;
+    }
+
+    /// Returns the first [`ConcatenatedShortMessage8Bit`] or [`ConcatenatedShortMessage16Bit`].
+    pub fn concatenated_short_message(&self) -> Option<ConcatenatedShortMessage> {
+        for element in self.elements.iter() {
+            match element.value {
+                Some(UdhValue::ConcatenatedShortMessage8Bit(concatenation)) => {
+                    return Some(ConcatenatedShortMessage::ConcatenatedShortMessage8Bit(
+                        concatenation,
+                    ));
+                }
+                Some(UdhValue::ConcatenatedShortMessage16Bit(concatenation)) => {
+                    return Some(ConcatenatedShortMessage::ConcatenatedShortMessage16Bit(
+                        concatenation,
+                    ));
+                }
+                _ => {}
+            }
+        }
+
+        None
     }
 }
 

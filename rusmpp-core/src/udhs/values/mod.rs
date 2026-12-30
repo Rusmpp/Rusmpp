@@ -13,6 +13,9 @@ pub use concatenated_short_message_16_bit::ConcatenatedShortMessage16Bit;
 mod concatenated_short_message_8_bit;
 pub use concatenated_short_message_8_bit::ConcatenatedShortMessage8Bit;
 
+mod concatenated_short_message;
+pub use concatenated_short_message::ConcatenatedShortMessage;
+
 mod national_language_indicator;
 pub use national_language_indicator::NationalLanguageIndicator;
 

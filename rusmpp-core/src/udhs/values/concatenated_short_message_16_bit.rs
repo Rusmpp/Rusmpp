@@ -5,7 +5,7 @@ use crate::udhs::errors::ConcatenatedShortMessageError;
 /// 16-bit Concatenated Short Message UDH.
 ///
 /// 16-bit reference number (IEI = 0x08)
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Rusmpp)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Rusmpp)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize))]
 pub struct ConcatenatedShortMessage16Bit {
     /// Reference number for the concatenated message.
