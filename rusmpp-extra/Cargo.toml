@@ -39,11 +39,6 @@ path = "examples/submit_sm_multipart.rs"
 required-features = ["alloc"]
 
 [[example]]
-name = "submit_sm_multipart_fallback"
-path = "examples/submit_sm_multipart_fallback.rs"
-required-features = ["alloc"]
-
-[[example]]
 name = "submit_sm_encode"
 path = "examples/submit_sm_encode.rs"
 required-features = ["alloc"]
