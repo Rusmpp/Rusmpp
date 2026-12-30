@@ -26,7 +26,7 @@ use crate::{
     short_message::{EncodeError, MultipartError, owned::Sm},
 };
 
-// TODO: add support for encoding, and support for choosing where the message should be encoded into (short_message or message_payload) for both encoding and concatenation.
+// TODO: add support for choosing where the message should be encoded into (short_message or message_payload) for both encoding and concatenation.
 
 /// Builder for creating [`SubmitSm`](rusmpp_core::pdus::owned::SubmitSm), [`DeliverSm`](rusmpp_core::pdus::owned::DeliverSm) and [`SubmitMulti`](rusmpp_core::pdus::owned::SubmitMulti) messages.
 ///
@@ -52,6 +52,8 @@ impl<S> ShortMessageBuilder<S, Gsm7BitUnpackedEncoder> {
 }
 
 impl<S, E> ShortMessageBuilder<S, E> {
+    // TODO: The max_short_message_size is only used while concatenating to decide how many parts we can create. It is not used while encoding what so ever. We should document this.
+
     /// Overrides the default max short message size.
     ///
     /// See [`SubmitSm::default_max_short_message_size`].
@@ -108,7 +110,7 @@ impl<S, E> ShortMessageBuilder<S, E> {
         self.encoder(Latin1Encoder::new())
     }
 
-    /// Consumes the [`ShortMessageBuilder`] and creates a [`ShortMessageUdhMultipartBuilder`] for SAR multipart messages.
+    /// Consumes the [`ShortMessageBuilder`] and creates a [`ShortMessageUdhMultipartBuilder`] for UDH multipart messages.
     pub fn udh_multipart(self) -> ShortMessageUdhMultipartBuilder<S, E> {
         ShortMessageUdhMultipartBuilder {
             builder: self,
@@ -116,7 +118,7 @@ impl<S, E> ShortMessageBuilder<S, E> {
         }
     }
 
-    /// Consumes the [`ShortMessageBuilder`] and creates a [`ShortMessageSarMultipartBuilder`] for UDH multipart messages.
+    /// Consumes the [`ShortMessageBuilder`] and creates a [`ShortMessageSarMultipartBuilder`] for SAR multipart messages.
     pub fn sar_multipart(self) -> ShortMessageSarMultipartBuilder<S, E> {
         ShortMessageSarMultipartBuilder {
             builder: self,
@@ -177,16 +179,9 @@ impl<S, E> ShortMessageBuilder<S, E> {
 
         match udh {
             Some(udh) => {
-                let mut udh_bytes = BytesMut::with_capacity(udh.length());
+                let bytes = merge(udh, encoded);
 
-                udh.encode(&mut udh_bytes);
-
-                let mut payload = Vec::with_capacity(udh.length() + encoded.len());
-
-                payload.extend_from_slice(&udh_bytes);
-                payload.extend_from_slice(&encoded);
-
-                let short_message = OctetString::from_vec(payload)?;
+                let short_message = OctetString::from_bytes(bytes)?;
 
                 let sm = self
                     .sm
@@ -309,18 +304,11 @@ impl<S: Sm + Clone, E> ShortMessageUdhMultipartBuilder<S, E> {
         let data_coding = self.builder.encoder.data_coding();
 
         match concatenation {
-            Concatenation::Single(bytes) => match udh {
+            Concatenation::Single(payload) => match udh {
                 Some(udh) => {
-                    let mut udh_bytes = BytesMut::with_capacity(udh.length());
+                    let bytes = merge(udh, payload);
 
-                    udh.encode(&mut udh_bytes);
-
-                    let mut payload = Vec::with_capacity(udh.length() + bytes.len());
-
-                    payload.extend_from_slice(&udh_bytes);
-                    payload.extend_from_slice(&bytes);
-
-                    let short_message = OctetString::from_vec(payload)?;
+                    let short_message = OctetString::from_bytes(bytes)?;
 
                     let sm = self
                         .builder
@@ -332,7 +320,7 @@ impl<S: Sm + Clone, E> ShortMessageUdhMultipartBuilder<S, E> {
                     Ok(alloc::vec![sm])
                 }
                 None => {
-                    let short_message = OctetString::from_vec(bytes)?;
+                    let short_message = OctetString::from_vec(payload)?;
 
                     let sm = self
                         .builder
@@ -376,16 +364,9 @@ impl<S: Sm + Clone, E> ShortMessageUdhMultipartBuilder<S, E> {
 
                         udh.push_element(concatenation_udh_element);
 
-                        let mut udh_bytes = BytesMut::with_capacity(udh.length());
+                        let bytes = merge(udh, part);
 
-                        udh.encode(&mut udh_bytes);
-
-                        let mut payload = Vec::with_capacity(udh.length() + part.len());
-
-                        payload.extend_from_slice(&udh_bytes);
-                        payload.extend_from_slice(&part);
-
-                        let short_message = OctetString::from_vec(payload)?;
+                        let short_message = OctetString::from_bytes(bytes)?;
 
                         let sm = self
                             .builder
@@ -453,18 +434,11 @@ impl<S: Sm + Clone, E> ShortMessageSarMultipartBuilder<S, E> {
         let data_coding = self.builder.encoder.data_coding();
 
         match concatenation {
-            Concatenation::Single(bytes) => match udh {
+            Concatenation::Single(payload) => match udh {
                 Some(udh) => {
-                    let mut udh_bytes = BytesMut::with_capacity(udh.length());
+                    let bytes = merge(udh, payload);
 
-                    udh.encode(&mut udh_bytes);
-
-                    let mut payload = Vec::with_capacity(udh.length() + bytes.len());
-
-                    payload.extend_from_slice(&udh_bytes);
-                    payload.extend_from_slice(&bytes);
-
-                    let short_message = OctetString::from_vec(payload)?;
+                    let short_message = OctetString::from_bytes(bytes)?;
 
                     let sm = self
                         .builder
@@ -476,7 +450,7 @@ impl<S: Sm + Clone, E> ShortMessageSarMultipartBuilder<S, E> {
                     Ok(alloc::vec![sm])
                 }
                 None => {
-                    let short_message = OctetString::from_vec(bytes)?;
+                    let short_message = OctetString::from_vec(payload)?;
 
                     let sm = self
                         .builder
@@ -506,16 +480,9 @@ impl<S: Sm + Clone, E> ShortMessageSarMultipartBuilder<S, E> {
 
                         let sm = match udh.clone() {
                             Some(udh) => {
-                                let mut udh_bytes = BytesMut::with_capacity(udh.length());
+                                let bytes = merge(udh, part);
 
-                                udh.encode(&mut udh_bytes);
-
-                                let mut payload = Vec::with_capacity(udh.length() + part.len());
-
-                                payload.extend_from_slice(&udh_bytes);
-                                payload.extend_from_slice(&part);
-
-                                let short_message = OctetString::from_vec(payload)?;
+                                let short_message = OctetString::from_bytes(bytes)?;
 
                                 self.builder
                                     .sm
