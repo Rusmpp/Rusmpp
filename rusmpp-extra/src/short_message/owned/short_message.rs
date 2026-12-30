@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use bytes::BytesMut;
+use bytes::{Bytes, BytesMut};
 use rusmpp_core::{
     encode::{Length, owned::Encode},
     pdus::owned::SubmitSm,
@@ -14,7 +14,7 @@ use rusmpp_core::{
 
 use crate::{
     concatenation::{
-        MAX_PARTS, MIN_PARTS, MultipartError,
+        MAX_PARTS, MIN_PARTS,
         owned::{Concatenation, Concatenator},
     },
     encoding::{
@@ -23,7 +23,7 @@ use crate::{
         owned::Encoder,
         ucs2::Ucs2Encoder,
     },
-    short_message::owned::Sm,
+    short_message::{EncodeError, MultipartError, owned::Sm},
 };
 
 // TODO: add support for encoding, and support for choosing where the message should be encoded into (short_message or message_payload) for both encoding and concatenation.
@@ -158,6 +158,55 @@ impl<S, E> ShortMessageBuilder<S, E> {
         }
 
         udh
+    }
+
+    pub fn encode(mut self, short_message: &str) -> Result<S, EncodeError<<E as Encoder>::Error>>
+    where
+        S: Sm,
+        E: Encoder,
+    {
+        let udh = self.add_udh_alphabet_indicators();
+        let header_length = udh.as_ref().map(|udh| udh.length()).unwrap_or(0);
+
+        let encoded = self
+            .encoder
+            .encode(short_message, header_length)
+            .map_err(EncodeError::encode)?;
+
+        let data_coding = self.encoder.data_coding();
+
+        match udh {
+            Some(udh) => {
+                let mut udh_bytes = BytesMut::with_capacity(udh.length());
+
+                udh.encode(&mut udh_bytes);
+
+                let mut payload = Vec::with_capacity(udh.length() + encoded.len());
+
+                payload.extend_from_slice(&udh_bytes);
+                payload.extend_from_slice(&encoded);
+
+                let short_message = OctetString::from_vec(payload)?;
+
+                let sm = self
+                    .sm
+                    .with_udh_indicator()
+                    .with_short_message(short_message)
+                    .with_data_coding(data_coding);
+
+                Ok(sm)
+            }
+            None => {
+                let short_message = OctetString::from_vec(encoded)?;
+
+                let sm = self
+                    .sm
+                    .with_short_message(short_message)
+                    .with_data_coding(data_coding);
+
+                Ok(sm)
+            }
+        }
     }
 }
 
@@ -498,4 +547,14 @@ impl<S: Sm + Clone, E> ShortMessageSarMultipartBuilder<S, E> {
             }
         }
     }
+}
+
+fn merge(udh: Udh, payload: Vec<u8>) -> Bytes {
+    let mut bytes = BytesMut::with_capacity(udh.length() + payload.len());
+
+    udh.encode(&mut bytes);
+
+    bytes.extend_from_slice(&payload);
+
+    bytes.freeze()
 }
