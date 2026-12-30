@@ -27,6 +27,8 @@ pub trait SmExt: Sm + Sized {
     }
 }
 
+impl<S: Sm + Sized> SmExt for S {}
+
 /// A Trait representing `SMPP` Pdus that are involved with sending and receiving short messages.
 pub trait Sm: crate::Sealed {
     /// Sets the UDH Indicator bit in the [`EsmClass::gsm_features`](rusmpp_core::values::EsmClass::gsm_features).
@@ -266,3 +268,6 @@ impl Sm for DeliverSm {
         self.message_payload()
     }
 }
+
+#[cfg(test)]
+mod tests;
