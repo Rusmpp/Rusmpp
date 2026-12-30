@@ -7,6 +7,7 @@ mod errors;
 
 pub use alphabet::{
     ESCAPE_CHARACTER, Encoded, Gsm7BitAlphabet, Gsm7BitDefaultAlphabet, Gsm7BitSpanishAlphabet,
+    Gsm7BitTurkishAlphabet,
 };
 pub use encode::{packed::Gsm7BitPackedEncoder, unpacked::Gsm7BitUnpackedEncoder};
 pub use errors::{Gsm7BitConcatenateError, Gsm7BitDecodeError, Gsm7BitEncodeError};

@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use bytes::BytesMut;
 use rusmpp_core::{
     encode::{Length, owned::Encode},
+    pdus::owned::SubmitSm,
     types::owned::OctetString,
     udhs::{
         owned::{Udh, UdhElement, UdhValue},
@@ -22,9 +23,14 @@ use crate::{
         owned::Encoder,
         ucs2::Ucs2Encoder,
     },
-    sm::owned::Sm,
+    short_message::owned::Sm,
 };
 
+// TODO: add support for encoding, and support for choosing where the message should be encoded into (short_message or message_payload) for both encoding and concatenation.
+
+/// Builder for creating [`SubmitSm`](rusmpp_core::pdus::owned::SubmitSm), [`DeliverSm`](rusmpp_core::pdus::owned::DeliverSm) and [`SubmitMulti`](rusmpp_core::pdus::owned::SubmitMulti) messages.
+///
+/// Created using [`SmExt::short_message_builder`](super::SmExt::short_message_builder).
 #[derive(Debug, Clone)]
 pub struct ShortMessageBuilder<S, E> {
     max_short_message_size: usize,
@@ -33,10 +39,22 @@ pub struct ShortMessageBuilder<S, E> {
     udh: Option<Udh>,
 }
 
+impl<S> ShortMessageBuilder<S, Gsm7BitUnpackedEncoder> {
+    /// Creates a new default [`ShortMessageBuilder`].
+    pub(super) const fn new_default(sm: S) -> Self {
+        Self {
+            sm,
+            max_short_message_size: SubmitSm::default_max_short_message_size(),
+            encoder: Gsm7BitUnpackedEncoder::new(),
+            udh: None,
+        }
+    }
+}
+
 impl<S, E> ShortMessageBuilder<S, E> {
     /// Overrides the default max short message size.
     ///
-    /// See [`SubmitSm::default_max_short_message_size`](rusmpp_core::pdus::owned::SubmitSm::default_max_short_message_size).
+    /// See [`SubmitSm::default_max_short_message_size`].
     pub const fn max_short_message_size(mut self, size: usize) -> Self {
         self.max_short_message_size = size;
         self
@@ -90,6 +108,7 @@ impl<S, E> ShortMessageBuilder<S, E> {
         self.encoder(Latin1Encoder::new())
     }
 
+    /// Consumes the [`ShortMessageBuilder`] and creates a [`ShortMessageUdhMultipartBuilder`] for SAR multipart messages.
     pub fn udh_multipart(self) -> ShortMessageUdhMultipartBuilder<S, E> {
         ShortMessageUdhMultipartBuilder {
             builder: self,
@@ -97,6 +116,7 @@ impl<S, E> ShortMessageBuilder<S, E> {
         }
     }
 
+    /// Consumes the [`ShortMessageBuilder`] and creates a [`ShortMessageSarMultipartBuilder`] for UDH multipart messages.
     pub fn sar_multipart(self) -> ShortMessageSarMultipartBuilder<S, E> {
         ShortMessageSarMultipartBuilder {
             builder: self,
@@ -177,6 +197,9 @@ impl UdhReferenceNumber {
     }
 }
 
+/// Builder for creating UDH multipart [`SubmitSm`](rusmpp_core::pdus::owned::SubmitSm), [`DeliverSm`](rusmpp_core::pdus::owned::DeliverSm) and [`SubmitMulti`](rusmpp_core::pdus::owned::SubmitMulti) messages.
+///
+/// Created using [`ShortMessageBuilder::udh_multipart`].
 #[derive(Debug, Clone)]
 pub struct ShortMessageUdhMultipartBuilder<S, E> {
     builder: ShortMessageBuilder<S, E>,
@@ -196,6 +219,13 @@ impl<S: Sm + Clone, E> ShortMessageUdhMultipartBuilder<S, E> {
         self
     }
 
+    /// Consumes the [`ShortMessageUdhMultipartBuilder`] and creates the concatenated messages.
+    ///
+    /// # Notes
+    ///
+    /// - [`EsmClass::gsm_features`](rusmpp_core::values::EsmClass::gsm_features) will be updated with UDH indicator if the UDH is set.
+    /// - [`DataCoding`](rusmpp_core::values::DataCoding) will be overridden by encoder's [`DataCoding`](rusmpp_core::values::DataCoding).
+    /// - `short_message` will be overridden by `short_message` of the builder.
     pub fn build(
         mut self,
         short_message: &str,
@@ -324,6 +354,9 @@ impl<S: Sm + Clone, E> ShortMessageUdhMultipartBuilder<S, E> {
     }
 }
 
+/// Builder for creating SAR multipart [`SubmitSm`](rusmpp_core::pdus::owned::SubmitSm), [`DeliverSm`](rusmpp_core::pdus::owned::DeliverSm) and [`SubmitMulti`](rusmpp_core::pdus::owned::SubmitMulti) messages.
+///
+/// Created using [`ShortMessageBuilder::sar_multipart`].
 #[derive(Debug, Clone)]
 pub struct ShortMessageSarMultipartBuilder<S, E> {
     builder: ShortMessageBuilder<S, E>,
@@ -337,6 +370,13 @@ impl<S: Sm + Clone, E> ShortMessageSarMultipartBuilder<S, E> {
         self
     }
 
+    /// Consumes the [`ShortMessageSarMultipartBuilder`] and creates the concatenated messages.
+    ///
+    /// # Notes
+    ///
+    /// - [`EsmClass::gsm_features`](rusmpp_core::values::EsmClass::gsm_features) will be updated with UDH indicator if the UDH is set.
+    /// - [`DataCoding`](rusmpp_core::values::DataCoding) will be overridden by encoder's [`DataCoding`](rusmpp_core::values::DataCoding).
+    /// - `short_message` will be overridden by `short_message` of the builder.
     pub fn build(
         mut self,
         short_message: &str,

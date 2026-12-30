@@ -8,8 +8,6 @@
 //! ## Features
 //!
 //! - `alloc`:  Enables the `alloc` crate.
-//! - `concatenation`: Enables concatenation support.
-//! - `encoding`: Enables encoding/decoding support.
 
 #[cfg(any(test, feature = "alloc"))]
 extern crate alloc;
@@ -21,4 +19,4 @@ pub mod encoding;
 mod sealed;
 use sealed::Sealed;
 
-pub mod sm;
+pub mod short_message;

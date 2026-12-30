@@ -1,3 +1,5 @@
+//! Owned short message creation support.
+
 use rusmpp_core::{
     decode::owned::DecodeWithLength,
     pdus::owned::{DeliverSm, SubmitMulti, SubmitSm},
@@ -7,10 +9,23 @@ use rusmpp_core::{
 };
 
 mod short_message;
+pub use short_message::{
+    ShortMessageBuilder, ShortMessageSarMultipartBuilder, ShortMessageUdhMultipartBuilder,
+};
+
+use crate::encoding::gsm7bit::Gsm7BitUnpackedEncoder;
 
 impl crate::Sealed for SubmitSm {}
 impl crate::Sealed for DeliverSm {}
 impl crate::Sealed for SubmitMulti {}
+
+/// An extension trait for [`Sm`].
+pub trait SmExt: Sm + Sized {
+    /// Creates a new [`ShortMessageBuilder`] with the default [`Gsm7BitUnpackedEncoder`] encoder.
+    fn short_message_builder(self) -> ShortMessageBuilder<Self, Gsm7BitUnpackedEncoder> {
+        ShortMessageBuilder::new_default(self)
+    }
+}
 
 /// A Trait representing `SMPP` Pdus that are involved with sending and receiving short messages.
 pub trait Sm: crate::Sealed {
