@@ -98,4 +98,14 @@ impl SarSegment {
     pub const fn part_number(&self) -> u8 {
         self.part_number
     }
+
+    /// Returns `true` if the [`SarSegment`] is the first part of the multipart message.
+    pub const fn is_first(&self) -> bool {
+        self.part_number == 1
+    }
+
+    /// Returns `true` if the [`SarSegment`] is the last part of the multipart message.
+    pub const fn is_last(&self) -> bool {
+        self.part_number == self.total_parts
+    }
 }

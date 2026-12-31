@@ -31,4 +31,20 @@ impl ConcatenatedShortMessage {
             Self::ConcatenatedShortMessage16Bit(concatenation) => concatenation.part_number(),
         }
     }
+
+    /// Returns `true` if the [`ConcatenatedShortMessage`] is the first part of the multipart message.
+    pub const fn is_first(&self) -> bool {
+        match self {
+            Self::ConcatenatedShortMessage8Bit(concatenation) => concatenation.is_first(),
+            Self::ConcatenatedShortMessage16Bit(concatenation) => concatenation.is_first(),
+        }
+    }
+
+    /// Returns `true` if the [`ConcatenatedShortMessage`] is the last part of the multipart message.
+    pub const fn is_last(&self) -> bool {
+        match self {
+            Self::ConcatenatedShortMessage8Bit(concatenation) => concatenation.is_last(),
+            Self::ConcatenatedShortMessage16Bit(concatenation) => concatenation.is_last(),
+        }
+    }
 }
