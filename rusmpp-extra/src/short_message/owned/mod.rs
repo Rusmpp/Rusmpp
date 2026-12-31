@@ -13,7 +13,10 @@ pub use short_message::{
     ShortMessageBuilder, ShortMessageSarMultipartBuilder, ShortMessageUdhMultipartBuilder,
 };
 
-use crate::encoding::gsm7bit::Gsm7BitUnpackedEncoder;
+use crate::{
+    encoding::gsm7bit::Gsm7BitUnpackedEncoder,
+    sar::{SarSegment, SarSegmentError},
+};
 
 impl crate::Sealed for SubmitSm {}
 impl crate::Sealed for DeliverSm {}
@@ -62,15 +65,15 @@ pub trait SmExt: Sm + Sized {
         })
     }
 
-    // TODO: docs. Do we want to have a struct SarSegment like the ConcatenatedShortMessage16Bit? in core? so we can extract it here?
-    fn sar_segment(&self) -> Option<(u16, u8, u8)> {
+    // TODO: docs.
+    fn sar_segment(&self) -> Option<Result<SarSegment, SarSegmentError>> {
         match (
             self.sar_msg_ref_num(),
             self.sar_segment_seqnum(),
             self.sar_total_segments(),
         ) {
             (Some(msg_ref_num), Some(segment_seqnum), Some(total_segments)) => {
-                Some((msg_ref_num, segment_seqnum, total_segments))
+                Some(SarSegment::new(msg_ref_num, total_segments, segment_seqnum))
             }
             _ => None,
         }

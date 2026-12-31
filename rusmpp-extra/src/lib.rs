@@ -20,3 +20,5 @@ mod sealed;
 use sealed::Sealed;
 
 pub mod short_message;
+
+pub mod sar;
