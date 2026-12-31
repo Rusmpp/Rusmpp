@@ -1,21 +1,24 @@
 //! Run with
 //!
 //! ```not_rust
-//! cargo run -p rusmpp-extra --example submit_sm_multipart_decode --features="alloc,concatenation"
+//! cargo run -p rusmpp-extra --example submit_sm_multipart_decode --features="alloc"
 //! ```
 
 use std::collections::HashMap;
 
 use itertools::Itertools;
-use rusmpp_core::{pdus::owned::SubmitSm, values::DataCoding};
+use rusmpp_core::{
+    encode::Length, pdus::owned::SubmitSm, udhs::owned::UdhDecodeError, values::DataCoding,
+};
 use rusmpp_extra::{
-    concatenation::owned::Multipart,
     encoding::{
-        gsm7bit::{Gsm7BitPackedDecoder, Gsm7BitUnpackedDecoder},
-        latin1::Latin1Decoder,
-        owned::{Decoder, SupportedDecoder},
-        ucs2::Ucs2Decoder,
+        gsm7bit::{Gsm7BitDecodeError, Gsm7BitPackedDecoder, Gsm7BitUnpackedDecoder},
+        latin1::{Latin1DecodeError, Latin1Decoder},
+        owned::Decoder,
+        ucs2::{Ucs2DecodeError, Ucs2Decoder},
     },
+    sar::SarSegment,
+    short_message::owned::SmExt,
 };
 
 fn main() -> Result<(), Box<dyn core::error::Error>> {
@@ -50,59 +53,65 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
 
     let gsm7bit_unpacked_udh_multipart = SubmitSm::builder()
         .build()
-        .udh_multipart(gsm7bit_message)
-        .reference_u8(1)
+        .short_message_builder()
         .gsm7bit_unpacked()
-        .build()?
+        .udh_multipart()
+        .reference_u8(1)
+        .build(gsm7bit_message)?
         .into_iter()
         .map(|sm| sm.with_data_coding(gsm7bit_unpacked_data_coding));
 
     let gsm7bit_unpacked_single = SubmitSm::builder()
         .build()
-        .udh_multipart("Hi, I am single")
-        .reference_u8(2)
+        .short_message_builder()
         .gsm7bit_unpacked()
-        .build()?
+        .udh_multipart()
+        .reference_u8(2)
+        .build("Hi, I am single. Are you? O_O")?
         .into_iter()
         .map(|sm| sm.with_data_coding(gsm7bit_unpacked_data_coding));
 
     let gsm7bit_packed_udh_multipart = SubmitSm::builder()
         .build()
-        .udh_multipart(gsm7bit_message)
-        .reference_u16(3)
+        .short_message_builder()
         .gsm7bit_packed()
-        .build()?
+        .udh_multipart()
+        .reference_u16(3)
+        .build(gsm7bit_message)?
         .into_iter()
         .map(|sm| sm.with_data_coding(gsm7bit_packed_data_coding));
 
     let ucs2_sar_multipart = SubmitSm::builder()
         .build()
-        .sar_multipart(ucs2_message)
-        .reference(4)
+        .short_message_builder()
         .ucs2()
-        .build()?
+        .sar_multipart()
+        .reference(4)
+        .build(ucs2_message)?
         .into_iter()
         .map(|sm| sm.with_data_coding(ucs2_data_coding));
 
     let latin1_single = SubmitSm::builder()
         .build()
-        .sar_multipart(latin1_message)
-        .reference(5)
+        .short_message_builder()
         .latin1()
-        .build()?
+        .sar_multipart()
+        .reference(5)
+        .build(latin1_message)?
         .into_iter()
         .map(|sm| sm.with_data_coding(latin1_data_coding));
 
     let unsupported_data_coding_single = SubmitSm::builder()
         .build()
-        .udh_multipart(unsupported_data_coding_message)
-        .reference_u8(5)
+        .short_message_builder()
         .gsm7bit_unpacked()
-        .build()?
+        .udh_multipart()
+        .reference_u8(5)
+        .build(unsupported_data_coding_message)?
         .into_iter()
         .map(|sm| sm.with_data_coding(unsupported_data_coding));
 
-    // Shuffle the messages to simulate receiving them in a random order.
+    // Interleave the messages to simulate receiving parts of different messages mixed together.
     let messages = gsm7bit_unpacked_udh_multipart
         .into_iter()
         .interleave(gsm7bit_packed_udh_multipart)
@@ -138,15 +147,37 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
             continue;
         };
 
-        match sm.multipart_segment().transpose()? {
-            Some((segment, message)) => {
+        // Multipart information from the SAR TLVs
+        let from_sar = sm
+            .sar_segment()
+            .transpose()?
+            .map(|sar| {
+                let (udh, bytes) = match sm.udh().transpose()? {
+                    Some((udh, bytes)) => (Some(udh), bytes),
+                    None => (None, sm.message_payload_or_short_message()),
+                };
+
+                Ok::<_, UdhDecodeError>((Segment::from(sar), udh, bytes))
+            })
+            .transpose()?;
+
+        // Multipart information from the UDH
+        let from_udh = sm.udh().transpose()?.and_then(|(udh, bytes)| {
+            let segment = udh.concatenated_short_message().map(Segment::from)?;
+            Some((segment, Some(udh), bytes))
+        });
+
+        match from_sar.or(from_udh) {
+            Some((segment, udh, message)) => {
+                let header_size = udh.map(|udh| udh.length()).unwrap_or_default();
+
                 println!(
                     "Received multipart segment: data coding = {:?}, reference = {}, total_parts = {}, part_number = {}, header_size = {}, message_len = {}",
                     sm.data_coding,
                     segment.reference,
                     segment.total_parts,
                     segment.part_number,
-                    segment.header_size(),
+                    header_size,
                     message.len()
                 );
 
@@ -155,7 +186,7 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
                 }
 
                 if let Some(decoder) = state.get_mut(&segment.reference) {
-                    decoder.feed(message, segment.header_size())?;
+                    decoder.feed(message, header_size)?;
 
                     println!(
                         "Decoded so far: data coding = {:?}, reference = {}, total_parts = {}, part_number = {}:",
@@ -177,20 +208,27 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
                 }
             }
             None => {
+                let (udh, message) = match sm.udh().transpose()? {
+                    Some((udh, message)) => (Some(udh), message),
+                    None => (None, sm.message_payload_or_short_message()),
+                };
+
+                let header_size = udh.map(|udh| udh.length()).unwrap_or_default();
+
                 println!(
-                    "Received single part message: data coding = {:?}, short_message_len = {}",
+                    "Received single part message: data coding = {:?}, header_size = {}, message_len = {}",
                     sm.data_coding,
-                    sm.short_message().len()
+                    header_size,
+                    message.len()
                 );
 
-                decoder.feed(sm.short_message(), 0)?;
+                decoder.feed(message, header_size)?;
 
                 let decoded = decoder.finish()?;
 
                 println!(
-                    "Decoded single part message: data coding = {:?}, short_message_len = {}:",
+                    "Decoded single part message: data coding = {:?}:",
                     sm.data_coding,
-                    sm.short_message().len()
                 );
                 println!("{decoded}");
             }
@@ -202,4 +240,115 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
     }
 
     Ok(())
+}
+
+struct Segment {
+    reference: u16,
+    total_parts: u8,
+    part_number: u8,
+}
+
+impl Segment {
+    const fn is_first(&self) -> bool {
+        self.part_number == 1
+    }
+
+    const fn is_last(&self) -> bool {
+        self.part_number == self.total_parts
+    }
+}
+
+impl From<rusmpp_core::udhs::values::ConcatenatedShortMessage> for Segment {
+    fn from(value: rusmpp_core::udhs::values::ConcatenatedShortMessage) -> Self {
+        Self {
+            reference: value.reference(),
+            total_parts: value.total_parts(),
+            part_number: value.part_number(),
+        }
+    }
+}
+
+impl From<SarSegment> for Segment {
+    fn from(value: SarSegment) -> Self {
+        Self {
+            reference: value.reference(),
+            total_parts: value.total_parts(),
+            part_number: value.part_number(),
+        }
+    }
+}
+
+/// A decoder that can handle multiple encoding types.
+#[derive(Debug)]
+enum SupportedDecoder {
+    /// A decoder for GSM 7-bit unpacked encoding.
+    Gsm7BitUnpacked(Gsm7BitUnpackedDecoder),
+    /// A decoder for GSM 7-bit packed encoding.
+    Gsm7BitPacked(Gsm7BitPackedDecoder),
+    /// A decoder for UCS2 encoding.
+    Ucs2(Ucs2Decoder),
+    /// A decoder for Latin1 encoding.
+    Latin1(Latin1Decoder),
+}
+
+/// Errors that can occur when decoding messages using a [`SupportedDecoder`].
+#[derive(Debug, thiserror::Error)]
+enum SupportedDecodeError {
+    /// GSM 7-bit unpacked decoding error.
+    #[error(transparent)]
+    Gsm7BitUnpacked(Gsm7BitDecodeError),
+    /// GSM 7-bit packed decoding error.
+    #[error(transparent)]
+    Gsm7BitPacked(Gsm7BitDecodeError),
+    /// UCS2 decoding error.
+    #[error(transparent)]
+    Ucs2(Ucs2DecodeError),
+    /// Latin1 decoding error.
+    #[error(transparent)]
+    Latin1(Latin1DecodeError),
+}
+
+impl Decoder for SupportedDecoder {
+    type Error = SupportedDecodeError;
+
+    fn feed(&mut self, input: &[u8], header_size: usize) -> Result<(), Self::Error> {
+        match self {
+            SupportedDecoder::Gsm7BitUnpacked(decoder) => decoder
+                .feed(input, header_size)
+                .map_err(SupportedDecodeError::Gsm7BitUnpacked),
+            SupportedDecoder::Gsm7BitPacked(decoder) => decoder
+                .feed(input, header_size)
+                .map_err(SupportedDecodeError::Gsm7BitPacked),
+            SupportedDecoder::Ucs2(decoder) => decoder
+                .feed(input, header_size)
+                .map_err(SupportedDecodeError::Ucs2),
+            SupportedDecoder::Latin1(decoder) => decoder
+                .feed(input, header_size)
+                .map_err(SupportedDecodeError::Latin1),
+        }
+    }
+
+    fn peek(&self) -> &str {
+        match self {
+            SupportedDecoder::Gsm7BitUnpacked(decoder) => decoder.peek(),
+            SupportedDecoder::Gsm7BitPacked(decoder) => decoder.peek(),
+            SupportedDecoder::Ucs2(decoder) => decoder.peek(),
+            SupportedDecoder::Latin1(decoder) => decoder.peek(),
+        }
+    }
+
+    fn finish(self) -> Result<String, Self::Error> {
+        match self {
+            SupportedDecoder::Gsm7BitUnpacked(decoder) => decoder
+                .finish()
+                .map_err(SupportedDecodeError::Gsm7BitUnpacked),
+            SupportedDecoder::Gsm7BitPacked(decoder) => decoder
+                .finish()
+                .map_err(SupportedDecodeError::Gsm7BitPacked),
+            SupportedDecoder::Ucs2(decoder) => decoder.finish().map_err(SupportedDecodeError::Ucs2),
+            SupportedDecoder::Latin1(decoder) => {
+                decoder.finish().map_err(SupportedDecodeError::Latin1)
+            }
+        }
+    }
 }

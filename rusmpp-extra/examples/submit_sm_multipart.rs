@@ -1,7 +1,7 @@
 //! Run with
 //!
 //! ```not_rust
-//! cargo run -p rusmpp-extra --example submit_sm_multipart --features="alloc,concatenation"
+//! cargo run -p rusmpp-extra --example submit_sm_multipart --features="alloc"
 //! ```
 
 use std::str::FromStr;
@@ -11,7 +11,7 @@ use rusmpp_core::{
     types::owned::{COctetString, OctetString},
     values::{DataCoding, EsmClass, Npi, Ton},
 };
-use rusmpp_extra::concatenation::owned::Multipart;
+use rusmpp_extra::short_message::owned::SmExt;
 
 fn main() -> Result<(), Box<dyn core::error::Error>> {
     // c-spell: disable
@@ -39,10 +39,11 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
         // short_message will be overridden by `short_message` of the multipart builder.
         .short_message(OctetString::from_str("Hi, I am a short message.")?)
         .build()
-        .udh_multipart(message)
-        .reference_u16(1)
+        .short_message_builder()
         .gsm7bit_unpacked()
-        .build()?;
+        .udh_multipart()
+        .reference_u16(1)
+        .build(message)?;
 
     let total = multipart.len();
 

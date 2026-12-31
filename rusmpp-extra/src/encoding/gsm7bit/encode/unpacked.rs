@@ -1,4 +1,4 @@
-use rusmpp_core::values::DataCoding;
+use rusmpp_core::{udhs::values::NationalLanguageIndicator, values::DataCoding};
 
 use crate::encoding::gsm7bit::alphabet::Gsm7BitAlphabet;
 
@@ -6,8 +6,10 @@ use crate::encoding::gsm7bit::alphabet::Gsm7BitAlphabet;
 #[non_exhaustive]
 #[derive(Debug)]
 pub struct Gsm7BitUnpackedEncoder {
-    /// The GSM 7-bit alphabet to use for encoding.
-    alphabet: Gsm7BitAlphabet,
+    /// The GSM 7-bit alphabet to use for standard encoding.
+    standard_alphabet: Gsm7BitAlphabet,
+    /// The GSM 7-bit alphabet to use for extended encoding.
+    extended_alphabet: Gsm7BitAlphabet,
     /// Whether to allow splitting extended characters across message parts.
     allow_split_extended_character: bool,
 }
@@ -23,18 +25,51 @@ impl Gsm7BitUnpackedEncoder {
     ///
     /// # Defaults
     ///
-    /// - `alphabet`: [`Gsm7BitAlphabet::Default`]
+    /// - `standard_alphabet`: [`Gsm7BitAlphabet::Default`]
+    /// - `extended_alphabet`: [`Gsm7BitAlphabet::Default`]
     /// - `allow_split_extended_character`: `false`
     pub const fn new() -> Self {
         Self {
-            alphabet: Gsm7BitAlphabet::default(),
+            standard_alphabet: Gsm7BitAlphabet::default(),
+            extended_alphabet: Gsm7BitAlphabet::default(),
             allow_split_extended_character: false,
         }
     }
 
-    /// Sets the alphabet for the encoder.
+    /// Creates a [`Gsm7BitUnpackedEncoder`] from national language indicators.
+    ///
+    /// Returns `None` if a requested table is not supported.
+    ///
+    /// Uses [`Gsm7BitUnpackedEncoder::new`] to create the [`Gsm7BitUnpackedEncoder`].
+    pub const fn from_language_indicators(
+        standard_national_language_indicator: Option<NationalLanguageIndicator>,
+        extended_national_language_indicator: Option<NationalLanguageIndicator>,
+    ) -> Option<Self> {
+        match Gsm7BitAlphabet::from_language_indicators(
+            standard_national_language_indicator,
+            extended_national_language_indicator,
+        ) {
+            Some(alphabet) => Some(Self::new().with_alphabet(alphabet)),
+            None => None,
+        }
+    }
+
+    /// Sets both the standard and extended [`Gsm7BitAlphabet`] for the encoder.
     pub const fn with_alphabet(mut self, alphabet: Gsm7BitAlphabet) -> Self {
-        self.alphabet = alphabet;
+        self.standard_alphabet = alphabet;
+        self.extended_alphabet = alphabet;
+        self
+    }
+
+    /// Sets the standard [`Gsm7BitAlphabet`] for the encoder.
+    pub const fn with_standard_alphabet(mut self, alphabet: Gsm7BitAlphabet) -> Self {
+        self.standard_alphabet = alphabet;
+        self
+    }
+
+    /// Sets the extended [`Gsm7BitAlphabet`] for the encoder.
+    pub const fn with_extended_alphabet(mut self, alphabet: Gsm7BitAlphabet) -> Self {
+        self.extended_alphabet = alphabet;
         self
     }
 
@@ -49,9 +84,26 @@ impl Gsm7BitUnpackedEncoder {
         self
     }
 
-    /// Returns the associated [`Gsm7BitAlphabet`].
-    pub const fn alphabet(&self) -> &Gsm7BitAlphabet {
-        &self.alphabet
+    /// Returns the associated standard [`Gsm7BitAlphabet`].
+    pub const fn standard_alphabet(&self) -> &Gsm7BitAlphabet {
+        &self.standard_alphabet
+    }
+
+    /// Returns the associated extended [`Gsm7BitAlphabet`].
+    pub const fn extended_alphabet(&self) -> &Gsm7BitAlphabet {
+        &self.extended_alphabet
+    }
+
+    /// Returns the National Language Single Shift.
+    pub const fn national_language_single_shift(&self) -> Option<NationalLanguageIndicator> {
+        self.extended_alphabet
+            .extended_national_language_indicator()
+    }
+
+    /// Returns the National Language Locking Shift.
+    pub const fn national_language_locking_shift(&self) -> Option<NationalLanguageIndicator> {
+        self.standard_alphabet
+            .standard_national_language_indicator()
     }
 
     /// Returns the associated [`DataCoding`].
@@ -84,8 +136,7 @@ mod impl_owned {
     impl Gsm7BitUnpackedEncoder {
         /// Encodes the given message into a vector of bytes.
         pub fn encode_to_vec(&self, input: &str) -> Result<Vec<u8>, Gsm7BitEncodeError> {
-            self.alphabet
-                .encode_to_vec(input)
+            Gsm7BitAlphabet::encode_to_vec(&self.standard_alphabet, &self.extended_alphabet, input)
                 .map_err(Gsm7BitEncodeError::InvalidCharacter)
         }
     }
@@ -93,9 +144,20 @@ mod impl_owned {
     impl Encoder for Gsm7BitUnpackedEncoder {
         type Error = Gsm7BitEncodeError;
 
-        fn encode(&self, message: &str) -> Result<(Vec<u8>, DataCoding), Self::Error> {
+        fn data_coding(&self) -> DataCoding {
+            self.data_coding()
+        }
+
+        fn encode(&mut self, message: &str, _header_size: usize) -> Result<Vec<u8>, Self::Error> {
             self.encode_to_vec(message)
-                .map(|vec| (vec, self.data_coding()))
+        }
+
+        fn national_language_locking_shift(&self) -> Option<NationalLanguageIndicator> {
+            self.national_language_locking_shift()
+        }
+
+        fn national_language_single_shift(&self) -> Option<NationalLanguageIndicator> {
+            self.national_language_single_shift()
         }
     }
 
@@ -103,17 +165,18 @@ mod impl_owned {
         type Error = Gsm7BitConcatenateError;
 
         fn concatenate(
-            &self,
+            &mut self,
             message: &str,
             max_message_size: usize,
+            header_size: usize,
             part_header_size: usize,
-        ) -> Result<(Concatenation, DataCoding), Self::Error> {
+        ) -> Result<Concatenation, <Self as Concatenator>::Error> {
             let encoded = self.encode_to_vec(message)?;
 
             let total = encoded.len();
 
-            if total <= max_message_size {
-                return Ok((Concatenation::single(encoded), self.data_coding()));
+            if total <= max_message_size.saturating_sub(header_size) {
+                return Ok(Concatenation::single(encoded));
             }
 
             let part_payload_size = max_message_size.saturating_sub(part_header_size);
@@ -151,7 +214,7 @@ mod impl_owned {
                 return Err(Gsm7BitConcatenateError::parts_count_exceeded(parts.len()));
             }
 
-            Ok((Concatenation::concatenated(parts), self.data_coding()))
+            Ok(Concatenation::concatenated(parts))
         }
     }
 }

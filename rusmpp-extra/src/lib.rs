@@ -8,23 +8,17 @@
 //! ## Features
 //!
 //! - `alloc`:  Enables the `alloc` crate.
-//! - `concatenation`: Enables concatenation support.
-//! - `encoding`: Enables encoding/decoding support.
 
 #[cfg(any(test, feature = "alloc"))]
 extern crate alloc;
 
-#[cfg(feature = "concatenation")]
-#[cfg_attr(docsrs, doc(cfg(feature = "concatenation")))]
 pub mod concatenation;
 
-#[cfg(feature = "encoding")]
-#[cfg_attr(docsrs, doc(cfg(feature = "encoding")))]
 pub mod encoding;
-
-pub mod fallback;
 
 mod sealed;
 use sealed::Sealed;
 
-mod traits;
+pub mod short_message;
+
+pub mod sar;

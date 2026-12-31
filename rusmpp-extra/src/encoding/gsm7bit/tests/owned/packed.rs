@@ -59,10 +59,12 @@ mod encode {
         ];
         // c-spell: enable
 
-        let encoder = Gsm7BitPackedEncoder::new();
+        let header_size = 0;
+
+        let mut encoder = Gsm7BitPackedEncoder::new();
 
         for (text, expected) in cases {
-            let (encoded, _) = encoder.encode(text).expect("Encoding failed");
+            let encoded = encoder.encode(text, header_size).expect("Encoding failed");
 
             assert_eq!(encoded, *expected, "Encoding failed for text: {text:?}");
         }
@@ -74,10 +76,11 @@ mod encode {
         #[test]
         fn invalid_character() {
             let message = "Hi ✓";
+            let header_size = 0;
 
-            let encoder = Gsm7BitPackedEncoder::new();
+            let mut encoder = Gsm7BitPackedEncoder::new();
 
-            let err = encoder.encode(message).unwrap_err();
+            let err = encoder.encode(message, header_size).unwrap_err();
 
             assert!(matches!(err, Gsm7BitEncodeError::InvalidCharacter('✓')))
         }
@@ -102,12 +105,13 @@ mod concatenate {
         fn zero_part_size() {
             let message = "123456789012345678901"; // 21 septets, doesn't fit a single 6-octet part
             let max_message_size = 6;
+            let header_size = 0;
             let part_header_size = 6;
 
-            let encoder = Gsm7BitPackedEncoder::new();
+            let mut encoder = Gsm7BitPackedEncoder::new();
 
             let err = encoder
-                .concatenate(message, max_message_size, part_header_size)
+                .concatenate(message, max_message_size, header_size, part_header_size)
                 .unwrap_err();
 
             assert!(matches!(err, Gsm7BitConcatenateError::PartCapacityExceeded))
@@ -117,12 +121,13 @@ mod concatenate {
         fn zero_message_size() {
             let message = "123456789";
             let max_message_size = 0;
+            let header_size = 0;
             let part_header_size = 6;
 
-            let encoder = Gsm7BitPackedEncoder::new();
+            let mut encoder = Gsm7BitPackedEncoder::new();
 
             let err = encoder
-                .concatenate(message, max_message_size, part_header_size)
+                .concatenate(message, max_message_size, header_size, part_header_size)
                 .unwrap_err();
 
             assert!(matches!(err, Gsm7BitConcatenateError::PartCapacityExceeded))
@@ -132,12 +137,13 @@ mod concatenate {
         fn parts_count_exceeded() {
             let max_message_size = 8;
             let part_header_size = 6;
+            let header_size = 0;
             let message = "123456".repeat(MAX_PARTS + 1);
 
-            let encoder = Gsm7BitPackedEncoder::new();
+            let mut encoder = Gsm7BitPackedEncoder::new();
 
             let err = encoder
-                .concatenate(&message, max_message_size, part_header_size)
+                .concatenate(&message, max_message_size, header_size, part_header_size)
                 .unwrap_err();
 
             assert!(matches!(
@@ -195,12 +201,13 @@ mod concatenate {
             fn extended_character_no_split() {
                 let message = "123456789[";
                 let max_message_size = 7;
+                let header_size = 0;
                 let part_header_size = 6;
 
-                let encoder = Gsm7BitPackedEncoder::new();
+                let mut encoder = Gsm7BitPackedEncoder::new();
 
                 let err = encoder
-                    .concatenate(message, max_message_size, part_header_size)
+                    .concatenate(message, max_message_size, header_size, part_header_size)
                     .unwrap_err();
 
                 assert!(matches!(err, Gsm7BitConcatenateError::InvalidBoundary));
@@ -306,15 +313,21 @@ mod concatenate {
         ];
 
         for case in cases {
-            let encoder = Gsm7BitPackedEncoder::new()
+            let header_size = 0;
+
+            let mut encoder = Gsm7BitPackedEncoder::new()
                 .with_cr_padding(true)
                 .with_allow_split_extended_character(case.allow_split_extended_character);
 
-            let result =
-                encoder.concatenate(case.message, case.max_message_size, case.part_header_size);
+            let result = encoder.concatenate(
+                case.message,
+                case.max_message_size,
+                header_size,
+                case.part_header_size,
+            );
 
             match (result, &case.expected) {
-                (Ok((concatenation, _)), Ok(expected_parts)) => {
+                (Ok(concatenation), Ok(expected_parts)) => {
                     let parts = concatenation.collect().into_iter();
 
                     assert_eq!(
@@ -366,9 +379,10 @@ mod concatenate {
         use std::format;
         use std::println;
         use std::string::String;
+        use std::vec;
         use std::vec::Vec;
 
-        use rusmpp_core::udhs::concatenation::ConcatenatedShortMessage8Bit;
+        use rusmpp_core::udhs::values::ConcatenatedShortMessage8Bit;
 
         struct TestCase {
             name: &'static str,
@@ -386,9 +400,11 @@ mod concatenate {
 
         /// The size of the 8-bit concatenation UDH, which is 6 bytes.
         fn udh_concatenation_size() -> usize {
-            rusmpp_core::encode::Length::length(&rusmpp_core::udhs::owned::Udh::new(
-                ConcatenatedShortMessage8Bit::new(1, 1, 1).expect("Valid"),
-            ))
+            rusmpp_core::encode::Length::length(&rusmpp_core::udhs::owned::Udh::new(vec![
+                rusmpp_core::udhs::owned::UdhElement::new(
+                    ConcatenatedShortMessage8Bit::new(1, 1, 1).expect("Valid"),
+                ),
+            ]))
         }
 
         let cases: &[TestCase] = &[
@@ -485,12 +501,19 @@ mod concatenate {
         ];
 
         for case in cases {
-            let encoder = Gsm7BitPackedEncoder::new()
+            let header_size = 0;
+
+            let mut encoder = Gsm7BitPackedEncoder::new()
                 .with_cr_padding(case.cr_padding)
                 .with_allow_split_extended_character(case.allow_split_extended_character);
 
-            let (concatenation, _) = encoder
-                .concatenate(case.message, case.max_message_size, case.part_header_size)
+            let concatenation = encoder
+                .concatenate(
+                    case.message,
+                    case.max_message_size,
+                    header_size,
+                    case.part_header_size,
+                )
                 .expect("Failed to concatenate message");
 
             match concatenation {
@@ -668,13 +691,20 @@ mod decode {
         ];
 
         for case in cases {
+            let header_size = 0;
+
             let mut decoder = Gsm7BitPackedDecoder::new();
 
-            let encoder = Gsm7BitPackedEncoder::new()
+            let mut encoder = Gsm7BitPackedEncoder::new()
                 .with_allow_split_extended_character(case.allow_split_extended_character);
 
-            let (concatenation, _) = encoder
-                .concatenate(case.message, case.max_message_size, case.part_header_size)
+            let concatenation = encoder
+                .concatenate(
+                    case.message,
+                    case.max_message_size,
+                    header_size,
+                    case.part_header_size,
+                )
                 .expect("Failed to encode message");
 
             match concatenation {

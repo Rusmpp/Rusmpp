@@ -1,7 +1,7 @@
 //! Run with
 //!
 //! ```not_rust
-//! cargo run -p rusmpp-extra --example submit_sm_encode --features="alloc,concatenation"
+//! cargo run -p rusmpp-extra --example submit_sm_encode --features="alloc"
 //! ```
 
 use std::str::FromStr;
@@ -11,7 +11,7 @@ use rusmpp_core::{
     types::owned::{COctetString, OctetString},
     values::{DataCoding, Npi, Ton},
 };
-use rusmpp_extra::encoding::{owned::Encoded, ucs2::Ucs2Encoder};
+use rusmpp_extra::short_message::owned::SmExt;
 
 fn main() -> Result<(), Box<dyn core::error::Error>> {
     // c-spell: disable
@@ -32,10 +32,9 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
         // short_message will be overridden by `short_message` of the encoding builder.
         .short_message(OctetString::from_str("Hi, I am a short message.")?)
         .build()
-        .encoded(message)
+        .short_message_builder()
         .gsm7bit_unpacked()
-        .fallback(Ucs2Encoder::new())
-        .build()?;
+        .encode(message)?;
 
     println!(
         "Encoded: short_message_len = {}, data_coding = {:?}, short_message = {:?}",

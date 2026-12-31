@@ -1,7 +1,7 @@
 //! Run with
 //!
 //! ```not_rust
-//! cargo run -p rusmpp-extra --example submit_sm_sar_multipart --features="alloc,concatenation"
+//! cargo run -p rusmpp-extra --example submit_sm_sar_multipart --features="alloc"
 //! ```
 
 use std::str::FromStr;
@@ -11,7 +11,7 @@ use rusmpp_core::{
     types::owned::{COctetString, OctetString},
     values::{Npi, Ton},
 };
-use rusmpp_extra::concatenation::owned::Multipart;
+use rusmpp_extra::short_message::owned::SmExt;
 
 fn main() -> Result<(), Box<dyn core::error::Error>> {
     // c-spell: disable
@@ -34,11 +34,12 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
         // short_message will be overridden by `short_message` of the multipart builder.
         .short_message(OctetString::from_str("Hi, I am a short message.")?)
         .build()
-        .sar_multipart(message)
-        .reference(1)
+        .short_message_builder()
         .gsm7bit_unpacked()
+        .sar_multipart()
+        .reference(1)
         // SAR Tlvs will be added by the multipart builder.
-        .build()?;
+        .build(message)?;
 
     let total = multipart.len();
 
