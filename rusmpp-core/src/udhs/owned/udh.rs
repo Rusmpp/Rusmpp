@@ -71,7 +71,7 @@ impl Udh {
         self.length = self.elements.length() as u8;
     }
 
-    /// Returns the first [`ConcatenatedShortMessage8Bit`] or [`ConcatenatedShortMessage16Bit`].
+    /// Returns the first value of [`ConcatenatedShortMessage8Bit`] or [`ConcatenatedShortMessage16Bit`].
     pub fn concatenated_short_message(&self) -> Option<ConcatenatedShortMessage> {
         for element in self.elements.iter() {
             match element.value {
@@ -90,6 +90,50 @@ impl Udh {
         }
 
         None
+    }
+
+    /// Returns the first value of [`UdhValue::ConcatenatedShortMessage8Bit`] if present.
+    pub fn concatenated_short_message_8_bit(&self) -> Option<ConcatenatedShortMessage8Bit> {
+        self.elements.iter().find_map(|element| {
+            if let Some(UdhValue::ConcatenatedShortMessage8Bit(value)) = element.value() {
+                Some(*value)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Returns the first value of [`UdhValue::ConcatenatedShortMessage16Bit`] if present.
+    pub fn concatenated_short_message_16_bit(&self) -> Option<ConcatenatedShortMessage16Bit> {
+        self.elements.iter().find_map(|element| {
+            if let Some(UdhValue::ConcatenatedShortMessage16Bit(value)) = element.value() {
+                Some(*value)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Returns the first value of [`UdhValue::NationalLanguageSingleShift`] if present.
+    pub fn national_language_single_shift(&self) -> Option<NationalLanguageIndicator> {
+        self.elements.iter().find_map(|element| {
+            if let Some(UdhValue::NationalLanguageSingleShift(value)) = element.value() {
+                Some(*value)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Returns the first value of [`UdhValue::NationalLanguageLockingShift`] if present.
+    pub fn national_language_locking_shift(&self) -> Option<NationalLanguageIndicator> {
+        self.elements.iter().find_map(|element| {
+            if let Some(UdhValue::NationalLanguageLockingShift(value)) = element.value() {
+                Some(*value)
+            } else {
+                None
+            }
+        })
     }
 }
 
