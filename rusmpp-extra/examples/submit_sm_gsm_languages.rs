@@ -18,6 +18,7 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
     let default_message = r"Hello world! @£$¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ ^{}\[~]|€";
     let turkish_message = "Pijamalı hasta yağız şoföre çabucak güvendi. İĞŞ €";
     let spanish_message = "¡Hola! El pingüino añoraba el frío. ¿Sí? ÁÍÓÚáíóúç €";
+    let arabic_message = "مرحبا بالعالم";
     // c-spell: enable
 
     // Default alphabet, no national language indicators.
@@ -28,6 +29,9 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
 
     // Spanish only defines a single shift table.
     let spanish_encoder = Gsm7BitUnpackedEncoder::new().with_alphabet(Gsm7BitAlphabet::spanish());
+
+    // Urdu locking shift and single shift, which cover some Arabic text.
+    let urdu_encoder = Gsm7BitUnpackedEncoder::new().with_alphabet(Gsm7BitAlphabet::urdu());
 
     let default_sm = SubmitSm::builder()
         .build()
@@ -47,7 +51,13 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
         .encoder(spanish_encoder)
         .encode(spanish_message)?;
 
-    for sm in [default_sm, turkish_sm, spanish_sm] {
+    let arabic_sm = SubmitSm::builder()
+        .build()
+        .short_message_builder()
+        .encoder(urdu_encoder)
+        .encode(arabic_message)?;
+
+    for sm in [default_sm, turkish_sm, spanish_sm, arabic_sm] {
         let (udh, message) = match sm.udh().transpose()? {
             Some((udh, message)) => (Some(udh), message),
             None => (None, sm.message_payload_or_short_message()),

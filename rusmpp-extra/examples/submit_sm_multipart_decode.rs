@@ -21,8 +21,6 @@ use rusmpp_extra::{
     short_message::owned::SmExt,
 };
 
-// TODO: show to use the language indicators to decode the gsm7 messages.
-
 fn main() -> Result<(), Box<dyn core::error::Error>> {
     // c-spell: disable
     let gsm7bit_message = r##"Hello world!

@@ -3,11 +3,13 @@ mod default;
 mod macros;
 mod spanish;
 mod turkish;
+mod urdu;
 
 pub use custom::Gsm7BitCustomAlphabet;
 pub use default::Gsm7BitDefaultAlphabet;
 pub use spanish::Gsm7BitSpanishAlphabet;
 pub use turkish::Gsm7BitTurkishAlphabet;
+pub use urdu::Gsm7BitUrduAlphabet;
 
 use rusmpp_core::udhs::values::NationalLanguageIndicator;
 
@@ -24,6 +26,8 @@ pub enum Gsm7BitAlphabet {
     Spanish(Gsm7BitSpanishAlphabet),
     /// Turkish GSM 7-bit alphabet.
     Turkish(Gsm7BitTurkishAlphabet),
+    /// Urdu GSM 7-bit alphabet.
+    Urdu(Gsm7BitUrduAlphabet),
     /// Custom GSM 7-bit alphabet.
     Custom(Gsm7BitCustomAlphabet),
 }
@@ -55,6 +59,11 @@ impl Gsm7BitAlphabet {
         Self::Turkish(Gsm7BitTurkishAlphabet::new())
     }
 
+    /// Creates a new [`Gsm7BitAlphabet`] with the [`Gsm7BitUrduAlphabet`].
+    pub const fn urdu() -> Self {
+        Self::Urdu(Gsm7BitUrduAlphabet::new())
+    }
+
     /// Creates a new [`Gsm7BitAlphabet`] with a [`Gsm7BitCustomAlphabet`].
     pub const fn custom(
         standard: &'static [(char, u8)],
@@ -72,40 +81,49 @@ impl Gsm7BitAlphabet {
 
     /// Creates a [`Gsm7BitAlphabet`] from national language indicators.
     ///
+    /// `None` selects the default table.
+    ///
     /// Returns `None` if a requested table is not supported.
     pub const fn from_language_indicators(
         standard_national_language_indicator: Option<NationalLanguageIndicator>,
         extended_national_language_indicator: Option<NationalLanguageIndicator>,
     ) -> Option<Self> {
-        use NationalLanguageIndicator::{Spanish, Turkish};
+        use NationalLanguageIndicator::{Spanish, Turkish, Urdu};
 
-        match (
-            standard_national_language_indicator,
-            extended_national_language_indicator,
-        ) {
-            (None, None) => Some(Self::default()),
-            (None, Some(Spanish)) => Some(Self::spanish()),
-            (Some(Turkish), Some(Turkish)) => Some(Self::turkish()),
-            (None, Some(Turkish)) => Some(Self::custom(
-                Gsm7BitDefaultAlphabet::standard(),
-                Gsm7BitTurkishAlphabet::extended(),
-                None,
-                Some(Turkish),
-            )),
-            (Some(Turkish), None) => Some(Self::custom(
-                Gsm7BitTurkishAlphabet::standard(),
-                Gsm7BitDefaultAlphabet::extended(),
-                Some(Turkish),
-                None,
-            )),
-            (Some(Turkish), Some(Spanish)) => Some(Self::custom(
-                Gsm7BitTurkishAlphabet::standard(),
-                Gsm7BitSpanishAlphabet::extended(),
-                Some(Turkish),
-                Some(Spanish),
-            )),
-            _ => None,
-        }
+        // Locking shift table
+        let standard = match standard_national_language_indicator {
+            None => Gsm7BitDefaultAlphabet::standard(),
+            Some(Turkish) => Gsm7BitTurkishAlphabet::standard(),
+            Some(Urdu) => Gsm7BitUrduAlphabet::standard(),
+            _ => return None,
+        };
+
+        // Single shift table
+        let extended = match extended_national_language_indicator {
+            None => Gsm7BitDefaultAlphabet::extended(),
+            Some(Spanish) => Gsm7BitSpanishAlphabet::extended(),
+            Some(Turkish) => Gsm7BitTurkishAlphabet::extended(),
+            Some(Urdu) => Gsm7BitUrduAlphabet::extended(),
+            _ => return None,
+        };
+
+        Some(
+            match (
+                standard_national_language_indicator,
+                extended_national_language_indicator,
+            ) {
+                (None, None) => Self::default(),
+                (None, Some(Spanish)) => Self::spanish(),
+                (Some(Turkish), Some(Turkish)) => Self::turkish(),
+                (Some(Urdu), Some(Urdu)) => Self::urdu(),
+                _ => Self::custom(
+                    standard,
+                    extended,
+                    standard_national_language_indicator,
+                    extended_national_language_indicator,
+                ),
+            },
+        )
     }
 
     /// Returns the standard GSM 7-bit character set.
@@ -114,6 +132,7 @@ impl Gsm7BitAlphabet {
             Self::Default(_) => Gsm7BitDefaultAlphabet::standard(),
             Self::Spanish(_) => Gsm7BitSpanishAlphabet::standard(),
             Self::Turkish(_) => Gsm7BitTurkishAlphabet::standard(),
+            Self::Urdu(_) => Gsm7BitUrduAlphabet::standard(),
             Self::Custom(alphabet) => alphabet.standard(),
         }
     }
@@ -124,6 +143,7 @@ impl Gsm7BitAlphabet {
             Self::Default(_) => Gsm7BitDefaultAlphabet::extended(),
             Self::Spanish(_) => Gsm7BitSpanishAlphabet::extended(),
             Self::Turkish(_) => Gsm7BitTurkishAlphabet::extended(),
+            Self::Urdu(_) => Gsm7BitUrduAlphabet::extended(),
             Self::Custom(alphabet) => alphabet.extended(),
         }
     }
@@ -134,6 +154,7 @@ impl Gsm7BitAlphabet {
             Self::Default(_) => Gsm7BitDefaultAlphabet::standard_national_language_indicator(),
             Self::Spanish(_) => Gsm7BitSpanishAlphabet::standard_national_language_indicator(),
             Self::Turkish(_) => Gsm7BitTurkishAlphabet::standard_national_language_indicator(),
+            Self::Urdu(_) => Gsm7BitUrduAlphabet::standard_national_language_indicator(),
             Self::Custom(alphabet) => alphabet.standard_national_language_indicator(),
         }
     }
@@ -144,6 +165,7 @@ impl Gsm7BitAlphabet {
             Self::Default(_) => Gsm7BitDefaultAlphabet::extended_national_language_indicator(),
             Self::Spanish(_) => Gsm7BitSpanishAlphabet::extended_national_language_indicator(),
             Self::Turkish(_) => Gsm7BitTurkishAlphabet::extended_national_language_indicator(),
+            Self::Urdu(_) => Gsm7BitUrduAlphabet::extended_national_language_indicator(),
             Self::Custom(alphabet) => alphabet.extended_national_language_indicator(),
         }
     }
@@ -154,6 +176,7 @@ impl Gsm7BitAlphabet {
             Self::Default(alphabet) => alphabet.encode_standard(ch),
             Self::Spanish(alphabet) => alphabet.encode_standard(ch),
             Self::Turkish(alphabet) => alphabet.encode_standard(ch),
+            Self::Urdu(alphabet) => alphabet.encode_standard(ch),
             Self::Custom(alphabet) => alphabet.encode_standard(ch),
         }
     }
@@ -164,6 +187,7 @@ impl Gsm7BitAlphabet {
             Self::Default(alphabet) => alphabet.encode_extended(ch),
             Self::Spanish(alphabet) => alphabet.encode_extended(ch),
             Self::Turkish(alphabet) => alphabet.encode_extended(ch),
+            Self::Urdu(alphabet) => alphabet.encode_extended(ch),
             Self::Custom(alphabet) => alphabet.encode_extended(ch),
         }
     }
@@ -179,6 +203,7 @@ impl Gsm7BitAlphabet {
             Self::Default(alphabet) => alphabet.decode(encoded),
             Self::Spanish(alphabet) => alphabet.decode(encoded),
             Self::Turkish(alphabet) => alphabet.decode(encoded),
+            Self::Urdu(alphabet) => alphabet.decode(encoded),
             Self::Custom(alphabet) => alphabet.decode(encoded),
         }
     }
