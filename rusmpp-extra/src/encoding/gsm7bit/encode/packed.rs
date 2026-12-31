@@ -48,6 +48,24 @@ impl Gsm7BitPackedEncoder {
         }
     }
 
+    /// Creates a [`Gsm7BitPackedEncoder`] from national language indicators.
+    ///
+    /// Returns `None` if a requested table is not supported.
+    ///
+    /// Uses [`Gsm7BitPackedEncoder::new`] to create the [`Gsm7BitPackedEncoder`].
+    pub const fn from_language_indicators(
+        standard_national_language_indicator: Option<NationalLanguageIndicator>,
+        extended_national_language_indicator: Option<NationalLanguageIndicator>,
+    ) -> Option<Self> {
+        match Gsm7BitAlphabet::from_language_indicators(
+            standard_national_language_indicator,
+            extended_national_language_indicator,
+        ) {
+            Some(alphabet) => Some(Self::new().with_alphabet(alphabet)),
+            None => None,
+        }
+    }
+
     /// Sets both the standard and extended [`Gsm7BitAlphabet`] for the encoder.
     pub const fn with_alphabet(mut self, alphabet: Gsm7BitAlphabet) -> Self {
         self.standard_alphabet = alphabet;

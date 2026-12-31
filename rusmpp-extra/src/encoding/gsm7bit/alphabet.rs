@@ -70,6 +70,44 @@ impl Gsm7BitAlphabet {
         ))
     }
 
+    /// Creates a [`Gsm7BitAlphabet`] from national language indicators.
+    ///
+    /// Returns `None` if a requested table is not supported.
+    pub const fn from_language_indicators(
+        standard_national_language_indicator: Option<NationalLanguageIndicator>,
+        extended_national_language_indicator: Option<NationalLanguageIndicator>,
+    ) -> Option<Self> {
+        use NationalLanguageIndicator::{Spanish, Turkish};
+
+        match (
+            standard_national_language_indicator,
+            extended_national_language_indicator,
+        ) {
+            (None, None) => Some(Self::default()),
+            (None, Some(Spanish)) => Some(Self::spanish()),
+            (Some(Turkish), Some(Turkish)) => Some(Self::turkish()),
+            (None, Some(Turkish)) => Some(Self::custom(
+                Gsm7BitDefaultAlphabet::standard(),
+                Gsm7BitTurkishAlphabet::extended(),
+                None,
+                Some(Turkish),
+            )),
+            (Some(Turkish), None) => Some(Self::custom(
+                Gsm7BitTurkishAlphabet::standard(),
+                Gsm7BitDefaultAlphabet::extended(),
+                Some(Turkish),
+                None,
+            )),
+            (Some(Turkish), Some(Spanish)) => Some(Self::custom(
+                Gsm7BitTurkishAlphabet::standard(),
+                Gsm7BitSpanishAlphabet::extended(),
+                Some(Turkish),
+                Some(Spanish),
+            )),
+            _ => None,
+        }
+    }
+
     /// Returns the standard GSM 7-bit character set.
     pub const fn standard(&self) -> &'static [(char, u8)] {
         match self {
