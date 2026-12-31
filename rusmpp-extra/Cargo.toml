@@ -44,6 +44,11 @@ path = "examples/submit_sm_encode.rs"
 required-features = ["alloc"]
 
 [[example]]
+name = "submit_sm_gsm_languages"
+path = "examples/submit_sm_gsm_languages.rs"
+required-features = ["alloc"]
+
+[[example]]
 name = "submit_sm_multipart_decode"
 path = "examples/submit_sm_multipart_decode.rs"
 required-features = ["alloc"]
