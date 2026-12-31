@@ -7,7 +7,9 @@
 use std::collections::HashMap;
 
 use itertools::Itertools;
-use rusmpp_core::{pdus::owned::SubmitSm, values::DataCoding};
+use rusmpp_core::{
+    encode::Length, pdus::owned::SubmitSm, udhs::owned::UdhDecodeError, values::DataCoding,
+};
 use rusmpp_extra::{
     encoding::{
         gsm7bit::{Gsm7BitDecodeError, Gsm7BitPackedDecoder, Gsm7BitUnpackedDecoder},
@@ -18,6 +20,8 @@ use rusmpp_extra::{
     sar::SarSegment,
     short_message::owned::SmExt,
 };
+
+// TODO: show to use the language indicators to decode the gsm7 messages.
 
 fn main() -> Result<(), Box<dyn core::error::Error>> {
     // c-spell: disable
@@ -65,7 +69,7 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
         .gsm7bit_unpacked()
         .udh_multipart()
         .reference_u8(2)
-        .build("Hi, I am single")?
+        .build("Hi, I am single. Are you? O_O")?
         .into_iter()
         .map(|sm| sm.with_data_coding(gsm7bit_unpacked_data_coding));
 
@@ -109,7 +113,7 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
         .into_iter()
         .map(|sm| sm.with_data_coding(unsupported_data_coding));
 
-    // Shuffle the messages to simulate receiving them in a random order.
+    // Interleave the messages to simulate receiving parts of different messages mixed together.
     let messages = gsm7bit_unpacked_udh_multipart
         .into_iter()
         .interleave(gsm7bit_packed_udh_multipart)
@@ -145,15 +149,37 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
             continue;
         };
 
-        match sm.multipart_segment().transpose()? {
-            Some((segment, message)) => {
+        // Multipart information from the SAR TLVs
+        let from_sar = sm
+            .sar_segment()
+            .transpose()?
+            .map(|sar| {
+                let (udh, bytes) = match sm.udh().transpose()? {
+                    Some((udh, bytes)) => (Some(udh), bytes),
+                    None => (None, sm.message_payload_or_short_message()),
+                };
+
+                Ok::<_, UdhDecodeError>((Segment::from(sar), udh, bytes))
+            })
+            .transpose()?;
+
+        // Multipart information from the UDH
+        let from_udh = sm.udh().transpose()?.and_then(|(udh, bytes)| {
+            let segment = udh.concatenated_short_message().map(Segment::from)?;
+            Some((segment, Some(udh), bytes))
+        });
+
+        match from_sar.or(from_udh) {
+            Some((segment, udh, message)) => {
+                let header_size = udh.map(|udh| udh.length()).unwrap_or_default();
+
                 println!(
                     "Received multipart segment: data coding = {:?}, reference = {}, total_parts = {}, part_number = {}, header_size = {}, message_len = {}",
                     sm.data_coding,
                     segment.reference,
                     segment.total_parts,
                     segment.part_number,
-                    segment.header_size(),
+                    header_size,
                     message.len()
                 );
 
@@ -162,7 +188,7 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
                 }
 
                 if let Some(decoder) = state.get_mut(&segment.reference) {
-                    decoder.feed(message, segment.header_size())?;
+                    decoder.feed(message, header_size)?;
 
                     println!(
                         "Decoded so far: data coding = {:?}, reference = {}, total_parts = {}, part_number = {}:",
@@ -171,36 +197,40 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
                     println!("{}", decoder.peek());
                 }
 
-                if segment.is_last() {
-                    if let Some(decoder) = state.remove(&segment.reference) {
-                        let decoded = decoder.finish()?;
+                if segment.is_last()
+                    && let Some(decoder) = state.remove(&segment.reference)
+                {
+                    let decoded = decoder.finish()?;
 
-                        println!(
-                            "Decoded multipart message: data coding = {:?}, reference = {}, total_parts = {}, part_number = {}:",
-                            sm.data_coding,
-                            segment.reference,
-                            segment.total_parts,
-                            segment.part_number
-                        );
-                        println!("{decoded}");
-                    }
+                    println!(
+                        "Decoded multipart message: data coding = {:?}, reference = {}, total_parts = {}, part_number = {}:",
+                        sm.data_coding, segment.reference, segment.total_parts, segment.part_number
+                    );
+                    println!("{decoded}");
                 }
             }
             None => {
+                let (udh, message) = match sm.udh().transpose()? {
+                    Some((udh, message)) => (Some(udh), message),
+                    None => (None, sm.message_payload_or_short_message()),
+                };
+
+                let header_size = udh.map(|udh| udh.length()).unwrap_or_default();
+
                 println!(
-                    "Received single part message: data coding = {:?}, short_message_len = {}",
+                    "Received single part message: data coding = {:?}, header_size = {}, message_len = {}",
                     sm.data_coding,
-                    sm.short_message().len()
+                    header_size,
+                    message.len()
                 );
 
-                decoder.feed(sm.short_message(), 0)?;
+                decoder.feed(message, header_size)?;
 
                 let decoded = decoder.finish()?;
 
                 println!(
-                    "Decoded single part message: data coding = {:?}, short_message_len = {}:",
+                    "Decoded single part message: data coding = {:?}:",
                     sm.data_coding,
-                    sm.short_message().len()
                 );
                 println!("{decoded}");
             }

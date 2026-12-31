@@ -78,6 +78,13 @@ pub trait SmExt: Sm + Sized {
             _ => None,
         }
     }
+
+    /// Returns the first value of [`TlvValue::MessagePayload`](rusmpp_core::tlvs::owned::TlvValue::MessagePayload) if present, if not returns the `short_message`.
+    fn message_payload_or_short_message(&self) -> &[u8] {
+        self.message_payload()
+            .map(|bytes| bytes.as_ref())
+            .unwrap_or_else(|| self.short_message().as_ref())
+    }
 }
 
 impl<S: Sm + Sized> SmExt for S {}
