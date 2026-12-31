@@ -4,4 +4,4 @@ mod encoder;
 pub use encoder::Encoder;
 
 mod decoder;
-pub use decoder::{Decoder, SupportedDecodeError, SupportedDecoder};
+pub use decoder::Decoder;
